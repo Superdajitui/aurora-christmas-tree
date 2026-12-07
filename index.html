@@ -653,43 +653,81 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
     }
   }
 
+  async function verifyBinary(bytes, sha) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (hex !== sha) throw new Error('Gesture resource integrity check failed.');
+    return bytes;
+  }
+
   async function fetchBinary(url, signal, sha) {
     const response = await fetch(url, { signal });
     if (!response.ok) throw new Error('Gesture resource request failed: ' + response.status);
     const bytes = await response.arrayBuffer();
-    if (sha) {
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-      const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-      if (hex !== sha) throw new Error('Gesture resource integrity check failed.');
-    }
-    return bytes;
+    return sha ? verifyBinary(bytes, sha) : bytes;
   }
 
-  async function loadWithMirror(url, mirror, sha, signal) {
+  async function loadWithMirror(url, mirror, sha, signal, restore) {
     if (!useMirrors || !sha) return fetchBinary(url, signal);
     if (signal.aborted) throw signal.reason;
     const requests = new AbortController();
     const cancel = () => requests.abort();
     signal.addEventListener('abort', cancel, { once: true });
-    let timer;
+    const timers = [];
     try {
       const primary = fetchBinary(url, requests.signal, sha);
-      const backup = new Promise(resolve => {
-        timer = setTimeout(resolve, 2200);
+      const after = (delay, download) => new Promise(resolve => {
+        timers.push(setTimeout(resolve, delay));
         primary.catch(() => resolve());
-      }).then(() => fetchBinary(mirror, requests.signal, sha));
-      return await Promise.any([primary, backup]);
+      }).then(() => {
+        if (requests.signal.aborted) throw requests.signal.reason;
+        return download(requests.signal);
+      });
+      const sources = [primary, after(2200, downloadSignal => fetchBinary(mirror, downloadSignal, sha))];
+      if (restore) sources.push(after(6500, restore));
+      return await Promise.any(sources);
     } finally {
-      clearTimeout(timer);
+      timers.forEach(clearTimeout);
       cancel();
       signal.removeEventListener('abort', cancel);
     }
   }
 
+  async function restoreGestureModel(signal) {
+    const archiveUrl = 'https://registry.npmmirror.com/jervis-mediapipe/-/jervis-mediapipe-0.2.0.tgz';
+    const [archive, supplement] = await Promise.all([
+      fetchBinary(archiveUrl, signal, '66d4a0d64ec453dbe315f82dea3066be61416c75199f41030ddc482049432054'),
+      fetchBinary(visionBase + '/gesture-model-supplement.bin', signal, 'b6b58d70ae9ff894efe28ab217bca7229ccb0d3692dc60eb1431c8090a285113')
+    ]);
+    if (signal.aborted) throw signal.reason;
+
+    // The checked npm archive has a fixed layout. Its original hand model starts at byte 5,143,040.
+    const expanded = new Blob([archive]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const unpacked = new Uint8Array(await new Response(expanded).arrayBuffer());
+    const companion = new Uint8Array(supplement);
+    const model = new Uint8Array(8373440);
+    const handStart = 52;
+    const handSize = 7819105;
+    const archiveHandStart = 5143040;
+    model.set(companion.subarray(0, handStart));
+    model.set(unpacked.subarray(archiveHandStart, archiveHandStart + handSize), handStart);
+    model.set(companion.subarray(handStart), handStart + handSize);
+    // Restore the exact metadata and CRC bytes used in the official Gesture Recognizer.
+    model.set([79, 224, 7, 239], handStart + 16);
+    model[handStart + 2339818] = 97;
+    model[handStart + 2339864] = 97;
+    model.set([79, 224, 7, 239], handStart + 7818957);
+
+    await verifyBinary(model.buffer, modelSha);
+    if (signal.aborted) throw signal.reason;
+    return model.buffer;
+  }
+
   async function loadModelResources(signal) {
     const [vision, model] = await Promise.all([
       import(visionBase + '/vision_bundle.mjs'),
-      loadWithMirror(gestureModel, modelMirror, modelSha, signal)
+      loadWithMirror(gestureModel, modelMirror, modelSha, signal,
+        typeof DecompressionStream === 'function' ? restoreGestureModel : undefined)
     ]);
     return { vision, modelAssetBuffer: new Uint8Array(model) };
   }
@@ -795,7 +833,7 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
     modelRequest = new AbortController();
     const timeout = setTimeout(() => {
       if (requestId === generation) stop('model-timeout');
-    }, 90000);
+    }, useMirrors ? 150000 : 90000);
 
     let failureStatus = 'model-error';
     try {
