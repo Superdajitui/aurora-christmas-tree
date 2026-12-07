@@ -429,6 +429,16 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
   const gestureModel = localFile
     ? 'https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task'
     : visionBase + '/gesture_recognizer.task';
+  const useMirrors = location.hostname === 'superdajitui.github.io' &&
+    Boolean(globalThis.crypto?.subtle) && typeof Promise.any === 'function';
+  // The mirrors serve versioned copies. Verify their bytes before running the recognizer.
+  const modelMirror = 'https://cdn.jsdelivr.net/gh/Superdajitui/aurora-christmas-tree@04297bd05ec1a4400527a52c1f56a6349be93c85/assets/mediapipe/0.10.21/gesture_recognizer.task';
+  const modelSha = '97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482';
+  const wasmMirror = 'https://cdn.npmmirror.com/packages/@mediapipe/tasks-vision/0.10.21/files/wasm/';
+  const wasmHashes = {
+    'vision_wasm_internal.wasm': 'f00ec4731faa23b3e714d00e88d4d10e2df5c0a427d3a2b4ae6e3526fdd14ef7',
+    'vision_wasm_nosimd_internal.wasm': '3821ea9b1f7fb8c549ef2a064ef5c85750bf375c545a49fd6eea0df44a95f1f4'
+  };
   const fingers = [[5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
   const frameInterval = 1000 / 20;
   const stableFrames = 3;
@@ -641,30 +651,75 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
     }
   }
 
+  async function fetchBinary(url, signal, sha) {
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error('Gesture resource request failed: ' + response.status);
+    const bytes = await response.arrayBuffer();
+    if (sha) {
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+      if (hex !== sha) throw new Error('Gesture resource integrity check failed.');
+    }
+    return bytes;
+  }
+
+  async function loadWithMirror(url, mirror, sha, signal) {
+    if (!useMirrors || !sha) return fetchBinary(url, signal);
+    if (signal.aborted) throw signal.reason;
+    const requests = new AbortController();
+    const cancel = () => requests.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    let timer;
+    try {
+      const primary = fetchBinary(url, requests.signal, sha);
+      const backup = new Promise(resolve => {
+        timer = setTimeout(resolve, 2200);
+        primary.catch(() => resolve());
+      }).then(() => fetchBinary(mirror, requests.signal, sha));
+      return await Promise.any([primary, backup]);
+    } finally {
+      clearTimeout(timer);
+      cancel();
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+
   async function loadModelResources(signal) {
-    const [vision, response] = await Promise.all([
+    const [vision, model] = await Promise.all([
       import(visionBase + '/vision_bundle.mjs'),
-      fetch(gestureModel, { signal })
+      loadWithMirror(gestureModel, modelMirror, modelSha, signal)
     ]);
-    if (!response.ok) throw new Error('Gesture model request failed: ' + response.status);
-    const modelAssetBuffer = new Uint8Array(await response.arrayBuffer());
-    return { vision, modelAssetBuffer };
+    return { vision, modelAssetBuffer: new Uint8Array(model) };
   }
 
   async function createDetector({ vision, modelAssetBuffer }, signal) {
     const wasmBase = visionBase + '/wasm';
     const files = await vision.FilesetResolver.forVisionTasks(wasmBase);
     if (signal.aborted) throw signal.reason;
-    const initialize = (wasmFiles) => vision.GestureRecognizer.createFromOptions(wasmFiles, {
-      baseOptions: { modelAssetBuffer, delegate: 'CPU' },
-      // A DOM canvas also supports WebGL in browsers with only 2D OffscreenCanvas.
-      canvas: document.createElement('canvas'),
-      runningMode: 'VIDEO',
-      numHands: 2,
-      minHandDetectionConfidence: 0.57,
-      minHandPresenceConfidence: 0.53,
-      minTrackingConfidence: 0.55
-    });
+    async function initialize(wasmFiles) {
+      let binaryUrl;
+      try {
+        const fileName = wasmFiles.wasmBinaryPath.split('/').pop();
+        if (useMirrors && wasmHashes[fileName]) {
+          const bytes = await loadWithMirror(wasmFiles.wasmBinaryPath, wasmMirror + fileName, wasmHashes[fileName], signal);
+          binaryUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/wasm' }));
+          wasmFiles = { ...wasmFiles, wasmBinaryPath: binaryUrl };
+        }
+        if (signal.aborted) throw signal.reason;
+        return await vision.GestureRecognizer.createFromOptions(wasmFiles, {
+          baseOptions: { modelAssetBuffer, delegate: 'CPU' },
+          // A DOM canvas also supports WebGL in browsers with only 2D OffscreenCanvas.
+          canvas: document.createElement('canvas'),
+          runningMode: 'VIDEO',
+          numHands: 2,
+          minHandDetectionConfidence: 0.57,
+          minHandPresenceConfidence: 0.53,
+          minTrackingConfidence: 0.55
+        });
+      } finally {
+        if (binaryUrl) URL.revokeObjectURL(binaryUrl);
+      }
+    }
     try {
       return await initialize(files);
     } catch (error) {
