@@ -1,0 +1,9 @@
+MediaPipe Tasks Vision 0.10.21
+https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.21
+
+MediaPipe Gesture Recognizer float16 version 1
+https://developers.google.com/edge/mediapipe/solutions/vision/gesture_recognizer
+https://huggingface.co/litert-community/MediaPipe-GestureRecognizer#provenance
+
+The runtime and model in this directory are unmodified and licensed under Apache-2.0.
+See LICENSE.txt for the full license.
