@@ -17,6 +17,7 @@ body{color:var(--ice);font:16px/1.45 "Segoe UI","Microsoft YaHei",system-ui,sans
 .scene canvas,.scene .vignette{position:absolute;inset:0;width:100%;height:100%}
 .scene canvas,.scene .vignette,.greeting{pointer-events:none}
 #skyCanvas{filter:brightness(.58) saturate(.65) hue-rotate(18deg)}
+#foreground{position:absolute;inset:0;pointer-events:none}
 .scene .vignette{background:linear-gradient(0deg,rgba(3,7,16,.79),transparent 18%),radial-gradient(ellipse at center,transparent 54%,rgba(3,6,18,.25) 100%)}
 #interaction{position:absolute;inset:0;touch-action:none;cursor:grab}
 #interaction:active{cursor:grabbing}
@@ -152,8 +153,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <body>
 <main class="scene" aria-label="极光下的互动粒子圣诞树">
   <canvas id="skyCanvas" aria-hidden="true"></canvas>
-  <canvas id="treeCanvas" aria-hidden="true"></canvas>
-  <canvas id="detailCanvas" aria-hidden="true"></canvas>
+  <div id="foreground" aria-hidden="true">
+    <canvas id="treeCanvas"></canvas>
+    <canvas id="detailCanvas"></canvas>
+  </div>
   <div class="vignette" aria-hidden="true"></div>
   <div id="interaction" aria-hidden="true"></div>
   <p class="greeting" id="greeting" lang="en">Merry Christmas</p>
@@ -1045,6 +1048,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
 (() => {
   const byId = (id) => document.getElementById(id);
   const sky = byId("skyCanvas");
+  const foreground = byId("foreground");
   let tree = byId("treeCanvas");
   const detail = byId("detailCanvas");
   const context = detail.getContext("2d");
@@ -1141,17 +1145,18 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   let w = 1, h = 1, dpr = 1, unit = 1, center = 0, base = 0, zoom = 1, targetZoom = 1;
   let time = 0, angle = .06, targetAngle = .06, lastFrame = 0, frame = 0;
   const giftRelease = .63, flightEnd = 2.78, riseStart = 3.12, riseEnd = 6.43, introEnd = 7.62;
-  // Seconds, lens scale, framing, yaw, pitch, and the vertical offset for subject tracking.
+  // Time, lens, horizontal and vertical offsets, yaw, pitch, tracking lift, and roll.
   const cameraKeyframes = [
-    [0,     1.52,   .043, -.190, -.49, -.172, 0],
-    [.62,   2.34,  -.039, -.186, -.26, -.136, 0],
-    [1.18,  1.88,   .029, -.116,  .20, -.050, 0],
-    [1.96,  1.35,  -.012, -.054,  .79,  .123, 0],
-    [2.78,  1.17,   .024, -.086,  .98,  .210, 0],
-    [3.49,  1.48,  -.091, -.109,  .76,  .275, 0],
-    [4.74,  1.44,   .060,  .065,  .16,  .185, 0],
-    [5.84,  1.16,   .026,  .078, -.36,  .028, 0],
-    [introEnd, 1, 0, 0, 0, 0, 0]
+    [0,     1.26,  -.261, -.189, -.69, -.132, 0,  .049],
+    [.45,   2.66,   .007, -.198, -.22, -.172, 0, -.112],
+    [.73,   2.33,   .044, -.168,  .03, -.117, 0, -.086],
+    [1.18,  1.91,   .029, -.115,  .38, -.070, 0, -.041],
+    [1.96,  1.40,  -.012, -.057,  .89,  .144, 0,  .102],
+    [2.78,  1.17,   .024, -.087, 1.04,  .225, 0,  .028],
+    [3.49,  1.51,  -.076, -.108,  .73,  .286, 0, -.070],
+    [4.74,  1.44,   .060,  .065,  .13,  .186, 0,  .052],
+    [5.84,  1.16,   .026,  .078, -.36,  .028, 0, -.019],
+    [introEnd, 1, 0, 0, 0, 0, 0, 0]
   ];
   const restingCamera = cameraKeyframes.at(-1);
   let introTime = reduced.matches ? introEnd : 0;
@@ -1169,10 +1174,13 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   ];
   const meteorDuration = 2.15;
   const flightRandom = randomGenerator(8122026);
-  const flightSparks = Array.from({length: 240}, (_, i) => [
-    (i + flightRandom()) / 240, .44 + flightRandom() * .74,
-    flightRandom() * tau, .037 + flightRandom() * .14, flightRandom()
-  ]);
+  const flightSparks = Array.from({length: 240}, (_, i) => {
+    const launch = giftRelease + (i + flightRandom()) / 240 * (flightEnd - giftRelease);
+    return [
+      launch, flightLocation(flightProgress(launch)), .44 + flightRandom() * .74,
+      flightRandom() * tau, .037 + flightRandom() * .14, flightRandom()
+    ];
+  });
   const impactSparks = Array.from({length: 216}, () => [
     flightRandom() * tau, .36 + flightRandom() * .63,
     .12 + flightRandom() * .45, .50 + flightRandom() * .76, flightRandom()
@@ -1427,15 +1435,21 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
         inTangent * (t3 - 2 * t2 + t) + outTangent * (t3 - t2);
     });
 
-    const track = easeRange(seconds, .69, 1.14) * (1 - easeRange(seconds, 2.04, flightEnd));
+    const track = easeRange(seconds, .68, 1.11) * (1 - easeRange(seconds, 2.03, flightEnd));
     if (track > 0) {
-      const [x, y, z] = flightLocation(clamp((seconds - giftRelease) / (flightEnd - giftRelease)));
+      const [x, y, z] = flightLocation(flightProgress(seconds));
       const projectedX = x * Math.cos(view[4] + angle) + z * Math.sin(view[4] + angle);
-      view[2] -= projectedX * view[1] * track * .82;
-      view[6] += y * view[1] * track * .39;
+      view[2] -= projectedX * view[1] * track * .87;
+      view[6] += y * view[1] * track * .40;
     }
-    const impact = Math.max(0, seconds - flightEnd);
-    view[3] += Math.sin(impact * 24) * Math.exp(-impact * 8.4) * .018;
+
+    const impact = seconds - flightEnd;
+    const strike = easeRange(impact, 0, .082) * (1 - easeRange(impact, .092, .37));
+    const recoil = easeRange(impact, .12, .29) * (1 - easeRange(impact, .30, .57));
+    view[1] += strike * .35 - recoil * .105;
+    view[3] += strike * .054 - recoil * .021;
+    view[5] += strike * .053 - recoil * .021;
+    view[7] += strike * .067 - recoil * .036;
     return view;
   }
   function updateIntro(dt, motion) {
@@ -1465,7 +1479,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const portrait = h > w;
     const vertical = h < 540 && w > h ? .553 : h * 1.12 > w ? .559 : .615;
     const amount = portrait ? .59 : 1;
-    const [, lens, drift, lift, yaw, tilt, focusLift] = camera;
+    const [, lens, drift, lift, yaw, tilt, focusLift, roll] = camera;
     const baseUnit = Math.min(h * vertical, w * .92);
     const restingBase = h * (portrait && w <= 760 ? .77 : .800);
     unit = baseUnit * zoom * (1 + (Math.max(1, lens) - 1) * amount);
@@ -1476,13 +1490,21 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     snowPanX = center - w * .5;
     snowPanY = base - restingBase;
     if (cutCamera || introTime < introEnd) {
-      const skyScale = 1 + ((Math.max(1, lens) - 1) * .14 + Math.abs(yaw) * .044) * amount;
-      const xBound = w * (skyScale - 1) * .46;
-      const yBound = h * (skyScale - 1) * .46;
-      const skyX = clamp(snowPanX * .19 - yaw * w * .026, -xBound, xBound);
-      const skyY = clamp(snowPanY * .22, -yBound, yBound);
-      sky.style.transform = "translate3d(" + skyX + "px, " + skyY + "px, 0) scale(" + skyScale + ")";
-    } else if (sky.style.transform) {
+      const bank = roll * (portrait ? .54 : 1);
+      const aspect = Math.max(w / h, h / w);
+      const skyBank = bank * .44;
+      const parallaxZoom = ((Math.max(1, lens) - 1) * .19 + Math.abs(yaw) * .040) * amount;
+      const skyOverscan = Math.abs(skyBank) * aspect;
+      const foregroundScale = Math.cos(bank) + Math.abs(Math.sin(bank)) * aspect;
+      const xBound = w * parallaxZoom * .44;
+      const yBound = h * parallaxZoom * .44;
+      const skyX = clamp(snowPanX * .31 - yaw * w * .037, -xBound, xBound);
+      const skyY = clamp(snowPanY * .29, -yBound, yBound);
+      foreground.style.transform = "rotate(" + bank + "rad) scale(" + foregroundScale + ")";
+      sky.style.transform = "translate3d(" + skyX + "px, " + skyY + "px, 0) rotate(" + skyBank +
+        "rad) scale(" + (1 + parallaxZoom + skyOverscan) + ")";
+    } else if (foreground.style.transform) {
+      foreground.style.transform = "";
       sky.style.transform = "";
     }
   }
@@ -1585,18 +1607,24 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     path.closePath();
     return path;
   }
+  function flightProgress(seconds) {
+    const clock = clamp((seconds - giftRelease) / (flightEnd - giftRelease));
+    const turnTime = .74;
+    const turnProgress = .80;
+    if (clock < turnTime) return turnProgress * (1 - (1 - clock / turnTime) ** 1.48);
+    return turnProgress + (1 - turnProgress) * ((clock - turnTime) / (1 - turnTime)) ** 1.74;
+  }
   function flightLocation(progress) {
     const climb = clamp(progress / .80);
     const dive = easeRange(progress, .80, 1);
     const angle = -.78 + climb * tau * 2.46 + Math.sin(climb * tau) * .31 + dive * 1.15;
     const radius = Math.sin(Math.PI * climb) * .53 * (1 - climb * .22) + Math.sin(dive * Math.PI) * .22;
-    const height = (.098 + .88 * climb ** .88) * (1 - dive) + .041 * dive;
+    const height = (.098 + .88 * climb ** .88) * (1 - dive);
     return [Math.cos(angle) * radius, height, Math.sin(angle) * radius + .16 * (1 - climb)];
   }
   function lightFlight() {
     if (introTime < giftRelease - .14 || introTime >= flightEnd + 1.16) return;
-    const flightDuration = flightEnd - giftRelease;
-    const progress = clamp((introTime - giftRelease) / flightDuration);
+    const progress = flightProgress(introTime);
     const fade = easeRange(introTime, giftRelease - .14, giftRelease + .04) *
       (1 - easeRange(introTime, flightEnd, flightEnd + .32));
     const [x, y] = project(...flightLocation(progress));
@@ -1628,10 +1656,9 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
 
     // Each spark leaves the emitter at its own time and then drifts in world space.
     context.fillStyle = "#ffc9e6";
-    for (const [launch, lifetime, angle, velocity, glint] of flightSparks) {
-      const age = introTime - giftRelease - launch * flightDuration;
+    for (const [launch, [sx, sy, sz], lifetime, angle, velocity, glint] of flightSparks) {
+      const age = introTime - launch;
       if (age <= 0 || age >= lifetime) continue;
-      const [sx, sy, sz] = flightLocation(launch);
       const drift = age * velocity * (.8 + glint * .6);
       const [px, py] = project(
         sx + Math.cos(angle + age * 1.9) * drift,
@@ -1660,30 +1687,44 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const age = introTime - flightEnd;
     if (age < 0 || age > 1.28) return;
     const [, floorY] = project(0, 0, 0);
-    const expansion = 1 - Math.exp(-age * 3.65);
-    const radius = unit * (.033 + .96 * expansion);
+    const expansion = 1 - Math.exp(-age * 5.2);
+    const radius = unit * (.035 + 1.08 * expansion);
     const opacity = (1 - age / 1.28) ** 1.7;
     context.save();
     context.translate(center, floorY);
+    const flare = easeRange(age, 0, .045) * (1 - easeRange(age, .065, .28));
+    if (flare > 0) glow(0, 0, unit * (.094 + age * .21), "255,190,229", flare * .89);
     context.scale(1, .18 + cameraPitch * .24);
-    glow(0, 0, radius * 1.2, "241,108,179", opacity * .46);
+    glow(0, 0, radius * 1.2, "241,108,179", opacity * .51);
     context.strokeStyle = "#ffc9e7";
-    context.globalAlpha = opacity * .46;
+    context.globalAlpha = opacity * .62;
     context.lineWidth = clamp(unit * .005, 1.6, 4.8);
     context.beginPath(); context.arc(0, 0, radius, 0, tau); context.stroke();
     context.restore();
 
     context.save();
     context.fillStyle = "#ffcdf0";
+    context.strokeStyle = "#ffc7e5";
+    context.lineCap = "round";
     for (const [angle, speed, lift, lifetime, light] of impactSparks) {
       if (age >= lifetime) continue;
       const theta = angle + age * (.35 + .66 * light);
-      const radius = .032 + speed * expansion;
+      const reach = .035 + speed * (1 + light * .26) * expansion;
       const upward = Math.max(0, lift * age - .44 * age * age);
-      const [px, py] = project(Math.cos(theta) * radius, upward, Math.sin(theta) * radius);
-      const size = (.6 + light * 2.2) * (1 - age / lifetime) ** .52;
-      context.globalAlpha = (1 - age / lifetime) ** 1.6 * (.44 + light * .53);
+      const [px, py, depth] = project(Math.cos(theta) * reach, upward, Math.sin(theta) * reach);
+      const life = 1 - age / lifetime;
+      const size = (.65 + light ** 2 * 2.9) * life ** .52 * (1 + Math.max(0, depth) * .61);
+      context.globalAlpha = life ** 1.6 * (.44 + light * .53);
       context.fillRect(px, py, size, size);
+      if (light > .80 && age < .50) {
+        const tail = .46 * Math.exp(-age * 5.3);
+        context.globalAlpha *= .54;
+        context.lineWidth = size * .48;
+        context.beginPath();
+        context.moveTo(px + (center - px) * tail, py + (floorY - py) * tail);
+        context.lineTo(px, py);
+        context.stroke();
+      }
     }
     context.restore();
   }
@@ -1738,14 +1779,12 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     context.restore();
   }
   function giftOnIce() {
-    const arrive = 1 - easeRange(introTime, 1.04, 2.04);
-    const final = easeRange(introTime, 4.2, 6.3);
-    const visibility = Math.max(arrive, final * .72) * (1 - Math.max(scatter, heart));
+    const visibility = 1 - easeRange(introTime, .96, 1.73);
     if (visibility < .015) return;
     const [x, y] = project(0, 0, .16);
-    const closeUpLimit = h > w ? 110 : 164;
-    const size = clamp(unit * (.084 + arrive * .034), 26, 70 + (closeUpLimit - 70) * arrive);
-    const open = easeRange(introTime, giftRelease - .12, giftRelease + .34) * arrive;
+    const closeUpLimit = h > w ? 119 : 193;
+    const size = clamp(unit * .143, 26, closeUpLimit);
+    const open = easeRange(introTime, giftRelease - .12, giftRelease + .34);
     drawGift(context, {x, y, size, open, opacity: visibility});
   }
 
