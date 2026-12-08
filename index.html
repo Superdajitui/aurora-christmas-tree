@@ -38,7 +38,6 @@ button{appearance:none;color:inherit;font:inherit;cursor:pointer}
 .icon{font-size:1.07rem;line-height:1;font-weight:400;color:#f9dcee}
 .camera-ui{display:grid;justify-items:end;gap:.65rem;pointer-events:none;z-index:2}
 .camera-panel{width:min(235px,72vw);overflow:hidden;border:1px solid var(--border);border-radius:15px;background:rgba(8,16,31,.93);box-shadow:0 8px 32px #02071670;pointer-events:auto}
-.camera-panel video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transform:scaleX(-1);background:#0c1627}
 .camera-panel p{margin:0;padding:.65rem .85rem;color:#dae6f0;font-size:.875rem}
 .camera-panel .gesture-map{border-top:1px solid #a8c8ec24;color:var(--dim);font-size:.8rem;line-height:1.65}
 .controls{position:absolute;left:50%;bottom:max(1.35rem,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:.45rem;align-items:center;padding:.32rem;border:1px solid #e7b6d32d;border-radius:100px;background:rgba(16,10,23,.71);backdrop-filter:blur(14px);white-space:nowrap}
@@ -49,7 +48,7 @@ button{appearance:none;color:inherit;font:inherit;cursor:pointer}
 .touch-hint{display:none}
 @media (pointer:coarse){.mouse-hint{display:none}.touch-hint{display:inline}}
 @media (max-width:760px){.topbar{top:max(.85rem,env(safe-area-inset-top));left:1rem;right:1rem}.brand h1{font-size:.875rem}.controls{bottom:max(.7rem,env(safe-area-inset-bottom))}.interaction-hint{left:0;right:0;text-align:center;bottom:max(4.23rem,calc(env(safe-area-inset-bottom) + 3.6rem));font-size:.8rem}.greeting{font-size:clamp(2.9rem,10.8vw,4.9rem)}.camera-panel{width:min(210px,64vw)}}
-@media (max-height:540px) and (min-aspect-ratio:1/1){.topbar{top:.5rem}.control{min-height:36px;padding:.35rem .68rem}.controls{bottom:.35rem}.interaction-hint{bottom:1.04rem}.greeting{font-size:clamp(2rem,8vh,3.75rem)}.camera-panel video{max-height:94px}}
+@media (max-height:540px) and (min-aspect-ratio:1/1){.topbar{top:.5rem}.control{min-height:36px;padding:.35rem .68rem}.controls{bottom:.35rem}.interaction-hint{bottom:1.04rem}.greeting{font-size:clamp(2rem,8vh,3.75rem)}}
 @media (max-width:390px){.controls{gap:.1rem}.controls .control{padding-inline:.55rem;gap:.32rem}.brand{gap:.36rem}}
 @media (max-width:330px){.controls .icon{display:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
@@ -660,7 +659,6 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
     lastFrameAt = now;
     lastVideoTime = video.currentTime;
     try {
-      // The preview is mirrored in CSS. Inference receives the original camera pixels.
       const result = detector.recognizeForVideo(video, now);
       const handedness = result.handedness ?? result.handednesses;
       let rightIndex = -1;
@@ -2096,7 +2094,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     idle:"摄像头已关闭。",
     permission:"请在浏览器中允许使用摄像头。",
     loading:"正在加载手势识别模型…",
-    searching:"请将右手放入画面。",
+    searching:"请将右手放到摄像头前。",
     tracking:"已识别右手。试试握拳横移或比心。",
     denied:"摄像头权限未开启，或设备正被其他应用占用。",
     unavailable:"未找到可用的摄像头。",
@@ -2111,7 +2109,6 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     video,
     onStatus(status) {
       const running = ["permission", "loading", "searching", "tracking"].includes(status);
-      video.hidden = !video.srcObject || !running;
       cameraButton.setAttribute("aria-pressed", String(running));
       byId("cameraLabel").textContent = running ? "关闭手势" : "开启手势";
       cameraPanel.hidden = status === "idle";
