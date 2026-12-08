@@ -1140,23 +1140,24 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   ];
   let w = 1, h = 1, dpr = 1, unit = 1, center = 0, base = 0, zoom = 1, targetZoom = 1;
   let time = 0, angle = .06, targetAngle = .06, lastFrame = 0, frame = 0;
-  const giftRelease = .54, flightEnd = 2.56, riseStart = 3.04, riseEnd = 6.22, introEnd = 7.24;
-  // Time, focal length, horizontal and vertical framing, yaw, and pitch.
+  const giftRelease = .63, flightEnd = 2.78, riseStart = 3.12, riseEnd = 6.43, introEnd = 7.62;
+  // Seconds, lens scale, framing, yaw, pitch, and the vertical offset for subject tracking.
   const cameraKeyframes = [
-    [0, 1.35, -.025, -.149, -.32, -.085],
-    [.72, 1.43, -.042, -.160, -.09, -.022],
-    [1.62, 1.28, .042, -.073, .43, .112],
-    [2.56, 1.18, -.022, -.079, .72, .146],
-    [3.54, 1.21, .037, -.055, .55, .161],
-    [4.63, 1.16, .033, .011, .25, .088],
-    [5.68, 1.065, .008, .019, -.15, .037],
-    [introEnd, 1, 0, 0, 0, 0]
+    [0,     1.52,   .043, -.190, -.49, -.172, 0],
+    [.62,   2.34,  -.039, -.186, -.26, -.136, 0],
+    [1.18,  1.88,   .029, -.116,  .20, -.050, 0],
+    [1.96,  1.35,  -.012, -.054,  .79,  .123, 0],
+    [2.78,  1.17,   .024, -.086,  .98,  .210, 0],
+    [3.49,  1.48,  -.091, -.109,  .76,  .275, 0],
+    [4.74,  1.44,   .060,  .065,  .16,  .185, 0],
+    [5.84,  1.16,   .026,  .078, -.36,  .028, 0],
+    [introEnd, 1, 0, 0, 0, 0, 0]
   ];
   const restingCamera = cameraKeyframes.at(-1);
   let introTime = reduced.matches ? introEnd : 0;
   let camera = reduced.matches ? restingCamera : cameraKeyframes[0];
   let cutCamera = null, cutElapsed = 0;
-  let cameraYaw = .06, cameraPitch = 0;
+  let cameraYaw = .06, cameraPitch = 0, snowPanX = 0, snowPanY = 0;
   let opening = reduced.matches ? 1 : 0, groundCloud = 0;
   let mode = "tree";
   let scatter = 0, targetScatter = 0, heart = 0, targetHeart = 0, heartWait = 0;
@@ -1167,17 +1168,45 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     [.04, .04, 1.07, .78], [.52, .07, 1.17, .87]
   ];
   const meteorDuration = 2.15;
+  const flightRandom = randomGenerator(8122026);
+  const flightSparks = Array.from({length: 240}, (_, i) => [
+    (i + flightRandom()) / 240, .44 + flightRandom() * .74,
+    flightRandom() * tau, .037 + flightRandom() * .14, flightRandom()
+  ]);
+  const impactSparks = Array.from({length: 216}, () => [
+    flightRandom() * tau, .36 + flightRandom() * .63,
+    .12 + flightRandom() * .45, .50 + flightRandom() * .76, flightRandom()
+  ]);
   let sizeDirty = true;
 
   const vertexSource = [
     "attribute vec3 aTree; attribute vec3 aCloud; attribute vec3 aLight; attribute vec3 aHeart;",
     "uniform vec2 uViewport; uniform vec2 uOrigin;",
-    "uniform float uUnit, uDpr, uTime, uOpening, uScatter, uAngle, uBurst, uHeart, uHeartYaw, uPitch, uGroundCloud;",
+    "uniform float uUnit, uDpr, uTime, uOpening, uScatter, uAngle, uBurst, uHeart, uHeartYaw, uPitch, uGroundCloud, uIntroTime;",
     "varying vec3 vColor; varying float vOpacity; varying float vHalo;",
     "void main() {",
-    "  float mistWeight = uGroundCloud * (1.0 - smoothstep(-0.065, 0.05, uOpening - aTree.y));",
-    "  vec3 mist = vec3(aCloud.x * 0.70, 0.018 + aLight.z * 0.091, aCloud.z * 0.70);",
-    "  vec3 p = mix(mix(aTree, mist, mistWeight), aCloud, uScatter);",
+    "  float lift = 1.0;",
+    "  float flowLight = 1.0;",
+    "  vec3 forming = aTree;",
+    "  if (uIntroTime < " + (riseEnd + .25).toFixed(2) + ") {",
+    "    float age = max(0.0, uIntroTime - " + flightEnd.toFixed(2) + ");",
+    "    float arrival = uOpening - aTree.y + (aLight.x - 0.46) * 0.19 + 0.23 * smoothstep(0.78, 1.0, uOpening);",
+    "    lift = smoothstep(-0.22, 0.08, arrival);",
+    "    float arms = 3.0 * atan(aCloud.z, aCloud.x) + 6.0 * length(aCloud.xz) - age * 3.4 + lift * 3.2;",
+    "    flowLight = 0.36 + 1.12 * pow(0.5 + 0.5 * cos(arms), 2.8);",
+    "    float arc = 4.0 * lift * (1.0 - lift);",
+    "    float spin = age * (0.84 + aLight.y * 0.54);",
+    "    float radius = 0.73 * (1.0 - exp(-age * (3.0 + aLight.z * 2.8)));",
+    "    float fs = sin(spin), fc = cos(spin);",
+    "    vec2 floorDust = vec2(aCloud.x * fc + aCloud.z * fs, aCloud.z * fc - aCloud.x * fs) * radius;",
+    "    vec2 coil = mix(floorDust, aTree.xz, lift);",
+    "    float bend = arc * (0.85 + aLight.x * 1.5);",
+    "    float bs = sin(bend), bc = cos(bend);",
+    "    float ripple = (0.018 + aLight.z * 0.047 + 0.016 * sin(age * 7.0 + aLight.x * 23.0)) * (1.0 - exp(-age * 5.0));",
+    "    float elevation = mix(ripple, aTree.y, lift) + arc * (0.058 + aTree.y * 0.19);",
+    "    forming = vec3(coil.x * bc + coil.y * bs, elevation, coil.y * bc - coil.x * bs);",
+    "  }",
+    "  vec3 p = mix(forming, aCloud, uScatter);",
     "  float phase = aLight.x * 49.0 + uTime * (0.7 + aLight.y);",
     "  p.x += 0.023 * sin(phase) * uScatter;",
     "  p.y += 0.018 * cos(phase * 1.11) * uScatter;",
@@ -1196,7 +1225,9 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     "  gl_Position = vec4(screen / uViewport * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);",
     "  float twinkle = sin(phase * 1.19) * 0.5 + 0.5;",
     "  float sparkle = step(0.975, aLight.y) * pow(twinkle, 3.0);",
-    "  float reveal = max(1.0 - smoothstep(uOpening - 0.038, uOpening + 0.020, aTree.y), mistWeight * 0.58);",
+    "  float caught = 1.0 - smoothstep(uOpening - 0.038, uOpening + 0.020, aTree.y);",
+    "  float movingDust = uGroundCloud * ((1.0 - lift) * 0.58 + 0.42 * sin(lift * 3.14159)) * flowLight;",
+    "  float reveal = max(caught * step(0.001, uOpening), movingDust);",
     "  float frost = aLight.x * 0.7 + 0.28;",
     "  vColor = mix(vec3(0.75,0.29,0.54), vec3(1.0,0.94,0.98), frost);",
     "  vColor = mix(vColor, vec3(0.86,0.72,0.92), uScatter * 0.17);",
@@ -1243,7 +1274,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       gl.vertexAttribPointer(location, 3, gl.FLOAT, false, pointStride * 4, index * 12);
     }
     const uploads = {};
-    for (const name of ["Viewport", "Origin", "Unit", "Dpr", "Time", "Opening", "Scatter", "Angle", "Burst", "Heart", "HeartYaw", "Pitch", "GroundCloud"]) {
+    for (const name of ["Viewport", "Origin", "Unit", "Dpr", "Time", "Opening", "Scatter", "Angle", "Burst", "Heart", "HeartYaw", "Pitch", "GroundCloud", "IntroTime"]) {
       uploads[name] = gl.getUniformLocation(program, "u" + name);
     }
     gl.enable(gl.BLEND);
@@ -1261,6 +1292,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       gl.uniform1f(uploads.Angle, cameraYaw);
       gl.uniform1f(uploads.Pitch, cameraPitch);
       gl.uniform1f(uploads.GroundCloud, groundCloud);
+      gl.uniform1f(uploads.IntroTime, introTime);
       gl.uniform1f(uploads.Burst, burstPulse());
       gl.uniform1f(uploads.Heart, heart);
       gl.uniform1f(uploads.HeartYaw, heartYaw());
@@ -1296,16 +1328,45 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       const cp = Math.cos(cameraPitch), sp = Math.sin(cameraPitch);
       const hc = Math.cos(heartYaw()), hs = Math.sin(heartYaw());
       const pulse = 1 + .018 * Math.sin(time * 2.3) + impulse * .13;
+      const forming = introTime < riseEnd + .25;
+      const age = Math.max(0, introTime - flightEnd);
+      const gatherFinish = .23 * easeRange(opening, .78, 1);
+      const groundMotion = 1 - Math.exp(-age * 5);
       for (let i = 0; i < points.length; i += pointStride * 5) {
         const y = points[i + 1];
-        const mist = groundCloud * (1 - smooth(clamp((opening - y + .065) / .115)));
-        const reveal = Math.max(1 - smooth(clamp((y - opening + .038) / .058)), mist * .58);
+        const seed = points[i + 6], speed = points[i + 7], bright = points[i + 8];
+        const lift = forming ? easeRange(opening - y + (seed - .46) * .19 + gatherFinish, -.22, .08) : 1;
+        const treeReveal = opening > .001 ? 1 - smooth(clamp((y - opening + .038) / .058)) : 0;
+        let movingDust = 0;
+        if (groundCloud > 0) {
+          const arms = 3 * Math.atan2(points[i + 5], points[i + 3]) +
+            6 * Math.hypot(points[i + 3], points[i + 5]) - age * 3.4 + lift * 3.2;
+          const flowLight = .36 + 1.12 * (.5 + .5 * Math.cos(arms)) ** 2.8;
+          movingDust = groundCloud * ((1 - lift) * .58 + .42 * Math.sin(lift * Math.PI)) * flowLight;
+        }
+        const reveal = Math.max(treeReveal, movingDust);
         if (reveal <= 0) continue;
-        const spread = impulse * points[i + 8] * .38;
-        const x = (points[i] * (1 - mist) + points[i + 3] * .70 * mist) * (1 - scatter) + points[i + 3] * (scatter + spread);
-        const py = (y * (1 - mist) + (.018 + points[i + 8] * .091) * mist) * (1 - scatter) +
-          points[i + 4] * scatter + (points[i + 4] - .47) * spread;
-        const z = (points[i + 2] * (1 - mist) + points[i + 5] * .70 * mist) * (1 - scatter) + points[i + 5] * (scatter + spread);
+        let formingX = points[i], formingY = y, formingZ = points[i + 2];
+        if (forming) {
+          const arc = 4 * lift * (1 - lift);
+          const spin = age * (.84 + speed * .54);
+          const radius = .73 * (1 - Math.exp(-age * (3 + bright * 2.8)));
+          const fs = Math.sin(spin), fc = Math.cos(spin);
+          const floorX = (points[i + 3] * fc + points[i + 5] * fs) * radius;
+          const floorZ = (points[i + 5] * fc - points[i + 3] * fs) * radius;
+          const coilX = floorX * (1 - lift) + formingX * lift;
+          const coilZ = floorZ * (1 - lift) + formingZ * lift;
+          const bend = arc * (.85 + seed * 1.5);
+          const bs = Math.sin(bend), bc = Math.cos(bend);
+          const ripple = (.018 + bright * .047 + .016 * Math.sin(age * 7 + seed * 23)) * groundMotion;
+          formingX = coilX * bc + coilZ * bs;
+          formingY = ripple * (1 - lift) + y * lift + arc * (.058 + y * .19);
+          formingZ = coilZ * bc - coilX * bs;
+        }
+        const spread = impulse * bright * .38;
+        const x = formingX * (1 - scatter) + points[i + 3] * (scatter + spread);
+        const py = formingY * (1 - scatter) + points[i + 4] * scatter + (points[i + 4] - .47) * spread;
+        const z = formingZ * (1 - scatter) + points[i + 5] * (scatter + spread);
         const hx = points[i + 9], hz = points[i + 11];
         const shapeX = (x * c + z * s) * (1 - heart) + (hx * hc + hz * hs) * pulse * heart;
         const shapeY = py * (1 - heart) + (.51 + (points[i + 10] - .51) * pulse) * heart;
@@ -1349,14 +1410,33 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     return from.map((value, i) => value + (to[i] - value) * amount);
   }
   function cameraAt(seconds) {
-    for (let i = 1; i < cameraKeyframes.length; i++) {
-      const to = cameraKeyframes[i];
-      if (seconds <= to[0]) {
-        const from = cameraKeyframes[i - 1];
-        return blendCamera(from, to, easeRange(seconds, from[0], to[0]));
-      }
+    const endIndex = cameraKeyframes.findIndex((key, index) => index > 0 && seconds <= key[0]);
+    if (endIndex < 0) return restingCamera;
+    const from = cameraKeyframes[endIndex - 1], to = cameraKeyframes[endIndex];
+    const previous = cameraKeyframes[Math.max(0, endIndex - 2)];
+    const next = cameraKeyframes[Math.min(endIndex + 1, cameraKeyframes.length - 1)];
+    const duration = to[0] - from[0];
+    const t = clamp((seconds - from[0]) / duration);
+    const t2 = t * t, t3 = t2 * t;
+    // Shared tangents let the shot pass its waypoints without stopping at each one.
+    const view = from.map((value, i) => {
+      if (i === 0) return seconds;
+      const inTangent = endIndex > 1 ? (to[i] - previous[i]) * duration / (to[0] - previous[0]) : 0;
+      const outTangent = next === to ? 0 : (next[i] - from[i]) * duration / (next[0] - from[0]);
+      return value * (2 * t3 - 3 * t2 + 1) + to[i] * (3 * t2 - 2 * t3) +
+        inTangent * (t3 - 2 * t2 + t) + outTangent * (t3 - t2);
+    });
+
+    const track = easeRange(seconds, .69, 1.14) * (1 - easeRange(seconds, 2.04, flightEnd));
+    if (track > 0) {
+      const [x, y, z] = flightLocation(clamp((seconds - giftRelease) / (flightEnd - giftRelease)));
+      const projectedX = x * Math.cos(view[4] + angle) + z * Math.sin(view[4] + angle);
+      view[2] -= projectedX * view[1] * track * .82;
+      view[6] += y * view[1] * track * .39;
     }
-    return restingCamera;
+    const impact = Math.max(0, seconds - flightEnd);
+    view[3] += Math.sin(impact * 24) * Math.exp(-impact * 8.4) * .018;
+    return view;
   }
   function updateIntro(dt, motion) {
     if (!motion) { introTime = introEnd; cutCamera = null; }
@@ -1369,8 +1449,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       camera = introTime >= introEnd ? restingCamera : cameraAt(introTime);
     }
     opening = easeRange(introTime, riseStart, riseEnd);
-    groundCloud = easeRange(introTime, flightEnd - .13, riseStart + .16) *
-      (1 - easeRange(opening, .55, 1));
+    groundCloud = easeRange(introTime, flightEnd - .02, flightEnd + .32) *
+      (1 - easeRange(opening, .17, .90));
   }
   function finishIntro() {
     if (introTime >= introEnd) return;
@@ -1384,18 +1464,24 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   function geometry() {
     const portrait = h > w;
     const vertical = h < 540 && w > h ? .553 : h * 1.12 > w ? .559 : .615;
-    const amount = portrait ? .63 : 1;
-    const [, lens, drift, lift, yaw, tilt] = camera;
+    const amount = portrait ? .59 : 1;
+    const [, lens, drift, lift, yaw, tilt, focusLift] = camera;
     const baseUnit = Math.min(h * vertical, w * .92);
-    unit = baseUnit * zoom * (1 + (lens - 1) * amount);
+    const restingBase = h * (portrait && w <= 760 ? .77 : .800);
+    unit = baseUnit * zoom * (1 + (Math.max(1, lens) - 1) * amount);
     center = w * .5 + baseUnit * drift * amount;
-    base = h * (portrait && w <= 760 ? .77 : .800) + h * lift * amount;
-    cameraYaw = angle + yaw * (portrait ? .82 : 1);
+    base = restingBase + (h * lift + baseUnit * focusLift) * amount;
+    cameraYaw = angle + yaw * (portrait ? .75 : 1);
     cameraPitch = tilt * amount;
-    const skyOffset = -drift * 29 * amount;
+    snowPanX = center - w * .5;
+    snowPanY = base - restingBase;
     if (cutCamera || introTime < introEnd) {
-      sky.style.transform = "translate3d(" + skyOffset + "px, " + (-lift * 39 * amount) + "px, 0) scale(" +
-        (1 + (lens - 1) * .09) + ")";
+      const skyScale = 1 + ((Math.max(1, lens) - 1) * .14 + Math.abs(yaw) * .044) * amount;
+      const xBound = w * (skyScale - 1) * .46;
+      const yBound = h * (skyScale - 1) * .46;
+      const skyX = clamp(snowPanX * .19 - yaw * w * .026, -xBound, xBound);
+      const skyY = clamp(snowPanY * .22, -yBound, yBound);
+      sky.style.transform = "translate3d(" + skyX + "px, " + skyY + "px, 0) scale(" + skyScale + ")";
     } else if (sky.style.transform) {
       sky.style.transform = "";
     }
@@ -1499,72 +1585,106 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     path.closePath();
     return path;
   }
-  function lightFlightPoint(progress) {
-    const rise = clamp(progress / .79);
-    const angle = -.32 + rise * tau * 2.65;
-    const radius = Math.sin(Math.PI * rise) * .61 * (1 - rise * .27);
-    const fall = easeRange(progress, .79, 1);
-    const height = (.082 + .90 * rise) * (1 - fall) + .038 * fall;
-    return project(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
+  function flightLocation(progress) {
+    const climb = clamp(progress / .80);
+    const dive = easeRange(progress, .80, 1);
+    const angle = -.78 + climb * tau * 2.46 + Math.sin(climb * tau) * .31 + dive * 1.15;
+    const radius = Math.sin(Math.PI * climb) * .53 * (1 - climb * .22) + Math.sin(dive * Math.PI) * .22;
+    const height = (.098 + .88 * climb ** .88) * (1 - dive) + .041 * dive;
+    return [Math.cos(angle) * radius, height, Math.sin(angle) * radius + .16 * (1 - climb)];
   }
   function lightFlight() {
-    if (introTime < giftRelease - .11 || introTime >= flightEnd + .52) return;
-    const progress = clamp((introTime - giftRelease) / (flightEnd - giftRelease));
-    const fade = 1 - easeRange(introTime, flightEnd, flightEnd + .52);
-    const [x, y] = lightFlightPoint(progress);
-    const start = Math.max(0, progress - .52);
-    const trail = new Path2D();
-    for (let i = 0; i <= 56; i++) {
-      const p = lightFlightPoint(start + (progress - start) * (i / 56));
-      if (i === 0) trail.moveTo(p[0], p[1]);
-      else trail.lineTo(p[0], p[1]);
-    }
-    const size = clamp(unit * .022, 7, 17);
+    if (introTime < giftRelease - .14 || introTime >= flightEnd + 1.16) return;
+    const flightDuration = flightEnd - giftRelease;
+    const progress = clamp((introTime - giftRelease) / flightDuration);
+    const fade = easeRange(introTime, giftRelease - .14, giftRelease + .04) *
+      (1 - easeRange(introTime, flightEnd, flightEnd + .32));
+    const [x, y] = project(...flightLocation(progress));
+    const size = clamp(unit * .017, 8, 21);
     context.save();
     context.lineCap = "round";
-    context.strokeStyle = "#ef80bb";
-    context.globalAlpha = fade * .19;
-    context.lineWidth = 6;
-    context.stroke(trail);
-    context.strokeStyle = "#ffd5ea";
-    context.globalAlpha = fade * .78;
-    context.lineWidth = 1.32;
-    context.stroke(trail);
-    context.fillStyle = "#ffb8dd";
-    for (let i = 0; i < 81; i++) {
-      const fraction = (i * .618034) % 1;
-      const [px, py] = lightFlightPoint(Math.max(0, progress - fraction * .48));
-      const spread = (.2 + fraction * 1.8) * size;
-      context.globalAlpha = fade * (1 - fraction) * (.54 + .42 * Math.sin(time * 9 + i * 2.3));
-      const dot = .58 + (i % 5) * .28;
-      context.fillRect(px + Math.cos(i * 7.91) * spread, py + Math.sin(i * 4.7) * spread, dot, dot);
+    if (fade > .015) {
+      for (let section = 0; section < 5; section++) {
+        const end = Math.max(0, progress - section * .061);
+        const start = Math.max(0, end - .063);
+        if (end <= start) break;
+        const ribbon = new Path2D();
+        for (let step = 0; step <= 12; step++) {
+          const [px, py] = project(...flightLocation(start + (end - start) * step / 12));
+          if (step === 0) ribbon.moveTo(px, py);
+          else ribbon.lineTo(px, py);
+        }
+        const light = fade * (1 - section / 5) ** 2;
+        context.strokeStyle = "#ea74b5";
+        context.globalAlpha = light * .22;
+        context.lineWidth = 2 + 6 * (1 - section / 5);
+        context.stroke(ribbon);
+        context.strokeStyle = "#ffe1f1";
+        context.globalAlpha = light * .65;
+        context.lineWidth = 1.55 - section * .14;
+        context.stroke(ribbon);
+      }
     }
-    context.globalAlpha = fade;
-    glow(x, y, size * 5.6, "243,89,170", .78);
-    glow(x, y, size * 2.05, "255,192,223", .99);
-    const flare = context.createLinearGradient(x - size * 7, y, x + size * 7, y);
-    flare.addColorStop(0, "#ee77b300"); flare.addColorStop(.5, "#ffe1f4"); flare.addColorStop(1, "#ee77b300");
-    context.fillStyle = flare;
-    context.fillRect(x - size * 7, y - .65, size * 14, 1.3);
-    context.fillStyle = "#fff8fc";
-    context.beginPath(); context.arc(x, y, size * .44, 0, tau); context.fill();
+
+    // Each spark leaves the emitter at its own time and then drifts in world space.
+    context.fillStyle = "#ffc9e6";
+    for (const [launch, lifetime, angle, velocity, glint] of flightSparks) {
+      const age = introTime - giftRelease - launch * flightDuration;
+      if (age <= 0 || age >= lifetime) continue;
+      const [sx, sy, sz] = flightLocation(launch);
+      const drift = age * velocity * (.8 + glint * .6);
+      const [px, py] = project(
+        sx + Math.cos(angle + age * 1.9) * drift,
+        sy + (.027 + glint * .12) * age - .19 * age * age,
+        sz + Math.sin(angle + age * 1.9) * drift
+      );
+      const life = 1 - age / lifetime;
+      const dot = clamp((.70 + glint ** 2 * 2.35) * unit / 665, .58, 3.9) * (.54 + life * .46);
+      context.globalAlpha = life ** 1.16 * (.66 + .33 * Math.sin(glint * 50 + introTime * 15));
+      context.fillRect(px, py, dot, dot);
+    }
+    if (fade > .008) {
+      context.globalAlpha = fade;
+      glow(x, y, size * 6.1, "242,88,173", .78);
+      glow(x, y, size * 2.4, "255,192,223", 1);
+      const flare = context.createLinearGradient(x - size * 9, y, x + size * 9, y);
+      flare.addColorStop(0, "#ee77b300"); flare.addColorStop(.5, "#ffe1f4"); flare.addColorStop(1, "#ee77b300");
+      context.fillStyle = flare;
+      context.fillRect(x - size * 9, y - .65, size * 18, 1.3);
+      context.fillStyle = "#fff8fc";
+      context.beginPath(); context.arc(x, y, size * .43, 0, tau); context.fill();
+    }
     context.restore();
   }
   function impactRing() {
-    const elapsed = introTime - flightEnd;
-    if (elapsed < 0 || elapsed > 1.2) return;
+    const age = introTime - flightEnd;
+    if (age < 0 || age > 1.28) return;
     const [, floorY] = project(0, 0, 0);
-    const expansion = 1 - Math.exp(-elapsed * 4.2);
-    const radius = unit * (.035 + .89 * expansion);
-    const opacity = (1 - elapsed / 1.2) ** 1.6;
+    const expansion = 1 - Math.exp(-age * 3.65);
+    const radius = unit * (.033 + .96 * expansion);
+    const opacity = (1 - age / 1.28) ** 1.7;
     context.save();
     context.translate(center, floorY);
-    context.scale(1, .18 + cameraPitch * .23);
-    glow(0, 0, radius * 1.21, "241,108,179", opacity * .54);
+    context.scale(1, .18 + cameraPitch * .24);
+    glow(0, 0, radius * 1.2, "241,108,179", opacity * .46);
     context.strokeStyle = "#ffc9e7";
-    context.globalAlpha = opacity * .76;
-    context.lineWidth = clamp(unit * .007, 1.8, 5);
+    context.globalAlpha = opacity * .46;
+    context.lineWidth = clamp(unit * .005, 1.6, 4.8);
     context.beginPath(); context.arc(0, 0, radius, 0, tau); context.stroke();
+    context.restore();
+
+    context.save();
+    context.fillStyle = "#ffcdf0";
+    for (const [angle, speed, lift, lifetime, light] of impactSparks) {
+      if (age >= lifetime) continue;
+      const theta = angle + age * (.35 + .66 * light);
+      const radius = .032 + speed * expansion;
+      const upward = Math.max(0, lift * age - .44 * age * age);
+      const [px, py] = project(Math.cos(theta) * radius, upward, Math.sin(theta) * radius);
+      const size = (.6 + light * 2.2) * (1 - age / lifetime) ** .52;
+      context.globalAlpha = (1 - age / lifetime) ** 1.6 * (.44 + light * .53);
+      context.fillRect(px, py, size, size);
+    }
     context.restore();
   }
   function crown() {
@@ -1618,12 +1738,13 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     context.restore();
   }
   function giftOnIce() {
-    const arrive = 1 - easeRange(introTime, .98, 2.56);
+    const arrive = 1 - easeRange(introTime, 1.04, 2.04);
     const final = easeRange(introTime, 4.2, 6.3);
     const visibility = Math.max(arrive, final * .72) * (1 - Math.max(scatter, heart));
     if (visibility < .015) return;
     const [x, y] = project(0, 0, .16);
-    const size = clamp(unit * (.084 + arrive * .023), 26, 70);
+    const closeUpLimit = h > w ? 110 : 164;
+    const size = clamp(unit * (.084 + arrive * .034), 26, 70 + (closeUpLimit - 70) * arrive);
     const open = easeRange(introTime, giftRelease - .12, giftRelease + .34) * arrive;
     drawGift(context, {x, y, size, open, opacity: visibility});
   }
@@ -1704,8 +1825,9 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   function fallingSnow() {
     context.fillStyle = "#f6dce9";
     for (const [x, y, phase, depth] of snow) {
-      const px = x * w + Math.sin(time * .23 + phase * 25) * (12 + depth * 32);
-      const py = ((y + time * (.012 + depth * .031)) % 1.04) * h;
+      const parallax = .09 + .60 * depth ** 2;
+      const px = x * w + Math.sin(time * .23 + phase * 25) * (12 + depth * 32) - snowPanX * parallax;
+      const py = ((y + time * (.012 + depth * .031)) % 1.04) * h - snowPanY * parallax;
       const size = .35 + depth ** 3 * 2.2;
       context.globalAlpha = (.09 + depth * .28) * (.76 + .24 * Math.sin(phase * 55 + time));
       if (depth > .91) {
@@ -1807,7 +1929,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     lightFlight();
     burstStars();
     fallingSnow();
-    const hasGreeting = introTime >= 6.60 && ((mode === "tree" && scatter < .57) || (mode === "heart" && heart > .97));
+    const hasGreeting = introTime >= 6.93 && ((mode === "tree" && scatter < .57) || (mode === "heart" && heart > .97));
     if (greeting.classList.contains("is-visible") !== hasGreeting) greeting.classList.toggle("is-visible", hasGreeting);
     const moving = motion || Math.abs(angle - targetAngle) > .001 ||
       Math.abs(scatter - targetScatter) > .001 || Math.abs(heart - targetHeart) > .001 || heartWait > 0 ||
