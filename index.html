@@ -163,7 +163,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <section class="camera-panel" id="cameraPanel" aria-label="右手手势" hidden>
         <video id="handVideo" muted playsinline hidden></video>
         <p id="cameraStatus" role="status"></p>
-        <p class="gesture-map">张掌散开 · 握拳聚拢并横移旋转<br>拇指食指比心 · 捏合放出星光<br>比 V 召唤流星</p>
+        <p class="gesture-map">张掌散开 · 握拳聚拢并横移旋转<br>拇指食指交叉比心 · 捏合放出星光<br>比 V 召唤流星</p>
       </section>
     </div>
   </header>
@@ -459,6 +459,8 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
   let settledPose = null;
   let candidate = null;
   let candidateFrames = 0;
+  let candidateSince = 0;
+  const recentHeartFrames = [];
   let recentCenter;
   let rawX;
   let smoothX;
@@ -475,6 +477,7 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
     settledPose = null;
     candidate = null;
     candidateFrames = 0;
+    recentHeartFrames.length = 0;
     recentCenter = undefined;
     rawX = undefined;
   }
@@ -522,28 +525,48 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
 
     const extendedCount = extended.filter(Boolean).length;
     const foldedCount = folded.filter(Boolean).length;
-    const otherFingersFolded = folded[1] && folded[2] && folded[3];
     const otherFingersExtended = extended.slice(1).filter(Boolean).length;
+    const foldedBehind = otherFingersExtended === 0 && folded.slice(1).filter(Boolean).length >= 2;
     const knownGesture = classification?.score >= 0.63 ? classification.categoryName : '';
     const fingertipGap = distance(4, 8) / palm;
+    const indexDistal = (distance(0, 8) - distance(0, 7)) / palm;
+    let possibleHeart = false;
 
-    if (otherFingersFolded) {
-      const indexReach = (distance(0, 8) - distance(0, 5)) / palm;
+    if (foldedBehind) {
+      const otherTips = [12, 16, 20].map(tip => distance(0, tip)).sort((a, b) => a - b);
+      const indexLift = (distance(0, 8) - otherTips[1]) / palm;
       const thumbReach = (distance(0, 4) - distance(0, 2)) / palm;
-      const crossedTips = indexReach > 0.08 && thumbReach > 0.16 &&
-        fingertipGap < 0.53 && fingerHeartOverlap(points, aspect);
-      // When the thumb hides the index tip, the estimated segments can miss the crossing.
-      const compactTips = thumbReach > 0.58 && indexReach > -0.07 &&
-        fingertipGap < (settledPose === 'heart' ? 0.69 : 0.61) &&
-        !(knownGesture === 'Closed_Fist' && classification.score >= 0.8);
-      if (crossedTips || compactTips) return 'heart';
+      const thumbLength = distance(2, 3) + distance(3, 4);
+      const thumbStraight = thumbLength > 0 ? distance(2, 4) / thumbLength : 0;
+      const holdingHeart = settledPose === 'heart';
+
+      const compactTips = thumbStraight >= (holdingHeart ? 0.91 : 0.94) &&
+        thumbReach >= 0.41 && indexLift >= (holdingHeart ? 0.23 : 0.28) &&
+        indexDistal >= -0.14 && fingertipGap <= (holdingHeart ? 0.74 : 0.67);
+      const crossedTips = thumbReach >= 0.30 && indexLift >= 0.24 && indexDistal >= -0.14 &&
+        fingertipGap <= 0.56 && fingerHeartOverlap(points, aspect);
+
+      // From the back of the hand, the index can look curled in 3D while visibly raised.
+      const imageDistance = (a, b) => Math.hypot(
+        points[a].x - points[b].x, (points[a].y - points[b].y) * aspect);
+      const imagePalm = Math.max(imageDistance(0, 9), imageDistance(5, 17), 0.01);
+      const imageIndexReach = (imageDistance(0, 8) - imageDistance(0, 5)) / imagePalm;
+      const tipsCloseInView = imageDistance(4, 8) / imagePalm <= 0.60;
+      const raisedInView = imageIndexReach >= 0.30 && thumbReach >= 0.46 &&
+        (tipsCloseInView || (thumbStraight >= 0.95 && fingertipGap <= 0.52));
+      if (compactTips || crossedTips || raisedInView) return 'heart';
+
+      // Leave ambiguous, close fingertips neutral until an actual curl becomes clear.
+      possibleHeart = (indexDistal >= -0.16 && thumbStraight >= 0.91 && thumbReach >= 0.36 &&
+        indexLift >= 0.22 && fingertipGap <= 0.77) ||
+        (thumbStraight >= 0.95 && thumbReach >= 0.55 && fingertipGap <= 0.56);
     }
 
     if (otherFingersExtended >= 2 && fingertipGap < (settledPose === 'pinch' ? 0.4 : 0.28)) return 'pinch';
     if (knownGesture === 'Victory' ||
         (extended[0] && extended[1] && folded[2] && folded[3] && distance(8, 12) > palm * 0.24)) return 'victory';
-    if (knownGesture === 'Closed_Fist' ||
-        (extendedCount === 0 && foldedCount >= 3)) return 'fist';
+    if (!possibleHeart && foldedCount >= 3 && indexDistal <= -0.12 &&
+        (knownGesture === 'Closed_Fist' || extendedCount === 0)) return 'fist';
     if (knownGesture === 'Open_Palm' || extendedCount >= 3) return 'open';
     return null;
   }
@@ -571,6 +594,7 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
       if (rightFrames < stableFrames) rightFrames = 0;
       candidate = null;
       candidateFrames = 0;
+      recentHeartFrames.length = 0;
       rawX = undefined;
       if (now - lastSeenAt >= 230) {
         resetHand();
@@ -585,14 +609,23 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
     rightFrames = Math.min(rightFrames + 1, stableFrames);
     if (rightFrames === stableFrames) report('tracking');
     const pose = classifyPose(points, world, video.videoHeight / video.videoWidth, classification);
-    if (pose === candidate) {
+    if (elapsed > 220) recentHeartFrames.length = 0;
+    recentHeartFrames.push(pose === 'heart');
+    if (recentHeartFrames.length > 5) recentHeartFrames.shift();
+    if (pose === candidate && elapsed <= 220) {
       candidateFrames += 1;
     } else {
       candidate = pose;
       candidateFrames = 1;
+      candidateSince = now;
     }
 
-    if (candidateFrames >= stableFrames && pose !== settledPose) {
+    // Brief misreads should not collapse an already formed heart.
+    const heldFist = pose !== 'fist' || now - candidateSince >= (settledPose === 'heart' ? 360 : 220);
+    const confirmed = pose === 'heart'
+      ? recentHeartFrames.filter(Boolean).length >= stableFrames
+      : candidateFrames >= stableFrames && heldFist;
+    if (confirmed && pose !== settledPose && (pose || settledPose !== 'heart')) {
       settledPose = pose;
       if (pose) onPose(pose);
     }
