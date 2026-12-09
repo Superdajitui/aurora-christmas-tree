@@ -39,7 +39,7 @@ button{appearance:none;color:inherit;font:inherit;cursor:pointer}
 .camera-panel{position:absolute;top:calc(100% + .55rem);right:0;width:min(235px,72vw);overflow:hidden;border:1px solid var(--border);border-radius:15px;background:rgba(8,16,31,.93);box-shadow:0 8px 32px #02071670;pointer-events:auto}
 .camera-panel p{margin:0;padding:.65rem .85rem;color:#dae6f0;font-size:.875rem}
 .camera-panel .gesture-map{border-top:1px solid #a8c8ec24;color:var(--dim);font-size:.8rem;line-height:1.65}
-.controls{grid-area:tools;justify-self:center;display:flex;flex-wrap:wrap;justify-content:center;gap:.45rem;align-items:center;max-width:100%;padding:.32rem;border:1px solid #e7b6d32d;border-radius:100px;background:rgba(16,10,23,.71);backdrop-filter:blur(14px);white-space:nowrap}
+.controls{grid-area:tools;justify-self:center;display:flex;flex-wrap:nowrap;justify-content:center;gap:.45rem;align-items:center;max-width:100%;padding:.32rem;border:1px solid #e7b6d32d;border-radius:100px;background:rgba(16,10,23,.71);backdrop-filter:blur(14px);white-space:nowrap}
 .controls .control{background:transparent;border-color:transparent}
 .controls .control:hover,.controls .control[aria-pressed="true"]{background:rgba(196,131,176,.16);border-color:#e7aed736}
 .controls .shape{background:rgba(206,151,190,.14);border-color:#f1bee132}
@@ -64,8 +64,19 @@ button{appearance:none;color:inherit;font:inherit;cursor:pointer}
 @media (min-width:620px) and (max-width:760px) and (max-height:540px) and (min-aspect-ratio:1/1){
   .topbar{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"brand tools camera"}
 }
-@media (max-width:390px){.controls{gap:.1rem}.controls .control{padding-inline:.55rem;gap:.32rem}.brand{gap:.36rem}}
-@media (max-width:330px){.controls .icon{display:none}}
+@media (max-width:520px){
+  .controls{width:min(100%,352px);container-type:inline-size;gap:2px;padding:4px;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  .controls .control{flex:1 0 auto;gap:.3em;padding-inline:.34em;font-size:min(14px,4vw);font-size:min(.875rem,16px,4.35cqi)}
+  .controls .icon{font-size:1.08em}
+  .brand,.camera-control{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  .brand{gap:.48em}
+  .brand span{font-size:min(1.55rem,24px,6vw)}
+  .brand h1,.camera-control{font-size:min(.875rem,16px,4.2vw)}
+  .camera-control{gap:.5em;padding-inline:.76em}
+}
+@container (max-width:314px){
+  .controls .icon{display:none}
+}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
 </style>
 <!-- Pinyon Script
@@ -1068,6 +1079,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   const context = detail.getContext("2d");
   const stage = byId("interaction");
   const topbar = document.querySelector(".topbar");
+  const interactionHint = document.querySelector(".interaction-hint");
   const greeting = byId("greeting");
   const greetingCanvas = byId("greetingCanvas");
   const greetingContext = greetingCanvas.getContext("2d");
@@ -1235,19 +1247,30 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   let camera = reduced.matches ? restingCamera : cameraKeyframes[0];
   let cutCamera = null, cutElapsed = 0;
   let cameraYaw = .06, cameraPitch = 0, snowPanX = 0, snowPanY = 0;
-  let viewBank = 0, viewScale = 1, headerFloor = 0;
-  const greetingStart = 6.91, greetingDuration = 2.69;
+  let viewBank = 0, viewScale = 1, headerFloor = 0, hintTop = 0;
+  const crownHeight = 1.064;
+  const greetingStart = 7.24, greetingDuration = 3.14;
   const greetingColors = ["#fff1fc", "#f6badf"];
-  const greetingOpacities = [.22, .43, .60, .77, .94];
+  const dustOpacities = [.14, .34, .55, .74, .93];
   let greetingTime = reduced.matches ? greetingDuration : -greetingStart;
-  let greetingFontReady = false, greetingRaster, greetingSettled = false;
+  let greetingFontReady = false, greetingRaster, greetingPaint = "";
   const greetingOrigins = [];
-  const greetingRandom = randomGenerator(16122026);
-  const greetingStreams = Array.from({length:28}, (_, index) => ({
-    branch: branchGlints[8 + (index * 17) % 64],
-    delay: .055 + greetingRandom() * .58,
-    bend: (greetingRandom() - .5) * .65,
-    lift: .075 + greetingRandom() * .145
+  const decorationsFloor = -.043;
+  const {trunk, gifts} = groundDecorations(decorationsFloor);
+  const finaleRandom = randomGenerator(16122026);
+  const finaleStreams = Array.from({length:30}, (_, index) => ({
+    dust: crownDust[index * 137 % crownDust.length],
+    turn: finaleRandom(),
+    lift: .045 + finaleRandom() * .12
+  }));
+  const parcelDust = gifts.flatMap(({x, points}, index) => points.map(dot => {
+    const seed = finaleRandom();
+    const arrival = 1.12 + index * .49 + clamp(.5 - (dot.x - x) * 5) * .32 + (seed - .5) * .11;
+    const travel = .90 + finaleRandom() * .24;
+    return {
+      ...dot, seed, stream: Math.floor(finaleRandom() * finaleStreams.length),
+      delay: Math.max(.025, arrival - travel), travel
+    };
   }));
   let opening = reduced.matches ? 1 : 0, groundCloud = 0;
   let mode = "tree";
@@ -1400,8 +1423,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   function heartYaw() {
     return Math.sin(angle) * .22 + Math.sin(time * .61) * .065;
   }
-  function project(x, y, z) {
-    const cosine = Math.cos(cameraYaw), sine = Math.sin(cameraYaw);
+  function project(x, y, z, yaw = cameraYaw) {
+    const cosine = Math.cos(yaw), sine = Math.sin(yaw);
     const horizontal = x * cosine + z * sine;
     const rotatedDepth = z * cosine - x * sine;
     const pitchCos = Math.cos(cameraPitch), pitchSin = Math.sin(cameraPitch);
@@ -1574,7 +1597,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const vertical = h < 540 && w > h ? .553 : h * 1.12 > w ? .559 : .615;
     const amount = portrait ? .59 : 1;
     const [, lens, drift, lift, yaw, tilt, focusLift, roll] = camera;
-    const restingBase = h * (portrait && w <= 760 ? .77 : .800);
+    const restingBase = h * (portrait && w <= 760 ? .762 : h < 540 ? .763 : .783);
     // Leave room above the tree for its floating heart when the controls wrap to a second row.
     const crownClearance = Math.max(h * .23, (restingBase - headerFloor - 10) / 1.145);
     const baseUnit = Math.min(h * vertical, w * .92, crownClearance);
@@ -1610,6 +1633,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     w = stage.clientWidth || innerWidth;
     h = stage.clientHeight || innerHeight;
     headerFloor = topbar.getBoundingClientRect().bottom;
+    hintTop = interactionHint.getBoundingClientRect().top;
     dpr = Math.min(devicePixelRatio || 1, 1.55, Math.sqrt(4100000 / (w * h)));
     for (const canvas of [tree, detail]) {
       canvas.width = Math.max(1, Math.round(w * dpr));
@@ -1617,13 +1641,126 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     }
     geometry();
     greetingRaster = null;
+    greetingPaint = "";
     greetingOrigins.length = 0;
+    greetingCanvas.width = Math.max(1, Math.round(w * dpr));
+    greetingCanvas.height = Math.max(1, Math.round(h * dpr));
     drawWinterBackground(sky);
     sizeDirty = false;
   }
 
+  function groundDecorations(floor) {
+    const next = randomGenerator(9122026);
+    const trunk = [];
+    const bark = ["#986e72", "#b38a83", "#d4aba0"];
+    for (let row = 0; row < 13; row++) {
+      const progress = row / 12;
+      for (let i = 0; i < 20; i++) {
+        const theta = (i + (row % 2) * .5 + (next() - .5) * .35) / 20 * tau;
+        const light = (.5 + .5 * Math.cos(theta - .94)) * .79 + next() * .21;
+        const radius = .041 - progress * .013 + .002 * Math.cos(theta * 5 + progress * 2.5);
+        trunk.push({
+          x: Math.cos(theta) * radius + .008 * progress ** 1.7,
+          y: floor + .155 * progress + (next() - .5) * .007,
+          z: Math.sin(theta) * radius * .84,
+          color: bark[Math.floor(light * bark.length)],
+          size: .50 + next() * 1.06,
+          alpha: .20 + light * .50
+        });
+      }
+    }
+
+    const boxes = [
+      {x:.218, z:.224, width:.117, height:.092, depth:.092, yaw:-.37, body:"#df86ae", light:"#fbc5db"},
+      {x:-.152, z:.262, width:.092, height:.073, depth:.084, yaw:.31, body:"#ac8ac0", light:"#dec7f2"},
+      {x:-.305, z:.108, width:.077, height:.057, depth:.074, yaw:-.41, body:"#c39873", light:"#ebc8a5"}
+    ];
+    const ribbon = "#fff1d7";
+    const ribbonShadow = "#e8b6a7";
+    const gifts = boxes.map(({x, z, width, height, depth, yaw, body, light}) => {
+      const points = [];
+      const halfWidth = width / 2, halfDepth = depth / 2;
+      const cosine = Math.cos(yaw), sine = Math.sin(yaw);
+      const stripe = Math.min(width, depth) * .16;
+      function dot(dx, dy, dz, color, size, alpha) {
+        points.push({x:x + dx * cosine + dz * sine, y:floor + dy, z:z + dz * cosine - dx * sine, color, size, alpha});
+      }
+      function surface(spanX, spanY, sample) {
+        const columns = Math.round(spanX / .0085);
+        const rows = Math.round(spanY / .009);
+        for (let i = 0; i < columns; i++) {
+          for (let j = 0; j < rows; j++) {
+            const u = ((i + .23 + next() * .54) / columns - .5) * spanX;
+            const v = ((j + .23 + next() * .54) / rows - .5) * spanY;
+            sample(u, v);
+          }
+        }
+      }
+      function facePoint(dx, dy, dz, band, brightness) {
+        const sparkle = next();
+        const color = band ? (brightness > .52 || sparkle > .75 ? ribbon : ribbonShadow) :
+          (sparkle + brightness > 1.04 ? light : body);
+        dot(dx, dy, dz, color, .42 + sparkle * .96 + (band ? .20 : 0),
+          (.27 + .46 * sparkle) * brightness + (band ? .27 : 0));
+      }
+      for (const side of [-1, 1]) {
+        surface(width, height, (dx, dy) => facePoint(dx, dy + height / 2, halfDepth * side,
+          Math.abs(dx) < stripe / 2, side > 0 ? .94 : .42));
+        surface(depth, height, (dz, dy) => facePoint(halfWidth * side, dy + height / 2, dz,
+          Math.abs(dz) < stripe / 2, side > 0 ? .68 : .56));
+      }
+      surface(width, depth, (dx, dz) => facePoint(dx, height, dz,
+        Math.abs(dx) < stripe / 2 || Math.abs(dz) < stripe / 2, 1));
+
+      function seam(x1, y1, z1, x2, y2, z2, alpha) {
+        const count = Math.ceil(Math.hypot(x2 - x1, y2 - y1, z2 - z1) / .0055);
+        for (let i = 0; i < count; i++) {
+          const t = (i + .23 + next() * .54) / count;
+          dot(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, z1 + (z2 - z1) * t,
+            light, .58 + next() * .80, alpha * (.54 + next() * .46));
+        }
+      }
+      for (const side of [-1, 1]) {
+        for (const y of [0, height * .84, height]) {
+          const alpha = (y === height ? .8 : .48) * (side > 0 ? 1 : .76);
+          seam(-halfWidth, y, side * halfDepth, halfWidth, y, side * halfDepth, alpha);
+          seam(side * halfWidth, y, -halfDepth, side * halfWidth, y, halfDepth, alpha);
+        }
+        for (const front of [-1, 1]) {
+          seam(side * halfWidth, 0, front * halfDepth, side * halfWidth, height, front * halfDepth,
+            front > 0 ? .72 : .47);
+        }
+      }
+
+      const rise = width * .33;
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 39; i++) {
+          const theta = (i + next() * .65) / 39 * tau;
+          const sweep = 1 - Math.cos(theta);
+          const fold = Math.sin(theta);
+          dot(side * width * .202 * sweep, height + rise * (.47 * sweep + .19 * fold),
+            width * (.072 * fold + .027 * sweep * side) + (next() - .5) * .007,
+            fold > -.23 ? ribbon : ribbonShadow, .65 + next() * 1.0, .62 + next() * .37);
+        }
+        for (let i = 0; i < 17; i++) {
+          const t = (i + next()) / 17;
+          dot(side * width * .30 * t + (next() - .5) * .007, height + rise * .13 * Math.sin(t * Math.PI),
+            depth * .43 * t, ribbonShadow, .54 + next() * .86, .56 + next() * .29);
+        }
+      }
+      for (let i = 0; i < 18; i++) {
+        const theta = next() * tau;
+        const radius = Math.sqrt(next()) * width * .086;
+        dot(Math.cos(theta) * radius, height + .004 + next() * .006, Math.sin(theta) * radius,
+          ribbon, .70 + next() * .93, .75 + next() * .24);
+      }
+      return {x, y:floor, z, points};
+    });
+    return {trunk, gifts};
+  }
+
   function ground() {
-    const [, floorY] = project(0, 0, 0);
+    const [, floorY] = project(0, decorationsFloor * easeRange(opening, .72, .98), 0);
     const spotlight = context.createRadialGradient(0, 0, 0, 0, 0, 1);
     spotlight.addColorStop(0, "rgba(234,113,177,.29)");
     spotlight.addColorStop(.35, "rgba(123,60,102,.17)");
@@ -1825,16 +1962,20 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     }
     context.restore();
   }
+  function crownSize() {
+    return clamp(unit * (.126 + .007 * Math.sin(time * 2.55)), 28, 88);
+  }
   function crown() {
     const appear = easeRange(introTime, 5.96, 6.80);
     const opacity = appear * (1 - smooth(clamp(scatter * 1.28))) * (1 - heart);
     if (opacity < .012) return;
-    const [x, y] = project(0, 1.064, 0);
-    const width = clamp(unit * (.126 + .007 * Math.sin(time * 2.55)), 28, 88);
+    const [x, y] = project(0, crownHeight, 0);
+    const width = crownSize();
     const arrivalFlash = appear * (1 - appear);
     context.save();
     context.globalAlpha = opacity;
-    glow(x, y, width * 1.28, "231,117,188", .28 + arrivalFlash * 1.7);
+    const release = easeRange(greetingTime, -.10, .11) * (1 - easeRange(greetingTime, .35, 1.38));
+    glow(x, y, width * (1.28 + release * .28), "231,117,188", .28 + arrivalFlash * 1.7 + release * .53);
     context.fillStyle = "#ffe0f0";
     for (const [px, py, glint, radius] of crownDust) {
       context.globalAlpha = opacity * (.28 + .72 * (.5 + .5 * Math.sin(glint * 73 + time * (2.2 + radius))) ** 2);
@@ -2061,13 +2202,16 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
         if (weight < 90) continue;
         const px = weightedX / weight / scale;
         const py = weightedY / weight / scale;
-        const stream = Math.floor(random() * greetingStreams.length);
+        const stream = Math.floor(random() * finaleStreams.length);
         const seed = random(), strength = Math.sqrt(weight / (255 * step * step));
+        const across = clamp((px - padding) / inkWidth);
+        const arrival = 1.02 + across * 1.77 + (seed - .5) * .13;
+        const travel = .88 + .32 * random();
         particles.push({
-          x: px, y: py, stream,
-          delay: greetingStreams[stream].delay + .24 * random() + .14 * (px / width),
-          travel: .91 + .60 * random(),
-          seed, strength,
+          x: px, y: py, stream, seed, travel,
+          delay: Math.max(.015, arrival - travel),
+          color: greetingColors[Number(seed < .24)],
+          alpha: .55 + strength * .42,
           size: step / scale * (.49 + strength * .32 + seed * .25)
         });
       }
@@ -2079,101 +2223,167 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const print = stamp.getContext("2d");
     print.scale(scale, scale);
     for (const dot of particles) {
-      print.fillStyle = greetingColors[Number(dot.seed < .24)];
-      print.globalAlpha = .55 + dot.strength * .42;
+      print.fillStyle = dot.color;
+      print.globalAlpha = dot.alpha;
       print.fillRect(dot.x - dot.size * .5, dot.y - dot.size * .5, dot.size, dot.size);
     }
-    const top = h < 540 && w > h ? .809 : w <= 760 && h > w ? .795 : .832;
-    greetingCanvas.width = Math.max(1, Math.round(w * dpr));
-    greetingCanvas.height = Math.max(1, Math.round(h * dpr));
-    greetingSettled = false;
-    return {particles, stamp, width, height, x:(w - width) * .5, y:Math.min(h * top, h - inkHeight - 25) - padding};
+    const top = h < 540 && w > h ? .843 : .853;
+    const inkTop = Math.min(h * top, hintTop - inkHeight - 10, h - inkHeight - 23);
+    return {particles, stamp, width, height, x:(w - width) * .5, y:inkTop - padding};
   }
-  function greetingOrigin(branch) {
-    const [x, y] = project(...branch);
+  function toViewport(x, y) {
+    if (viewBank === 0) return [x, y];
     const dx = x - w * .5, dy = y - h * .5;
     const cosine = Math.cos(viewBank), sine = Math.sin(viewBank);
     return [w * .5 + viewScale * (dx * cosine - dy * sine), h * .5 + viewScale * (dx * sine + dy * cosine)];
   }
-  function drawGreeting() {
-    const visible = greetingFontReady && greetingTime >= 0 &&
-      ((mode === "tree" && scatter < .57) || (mode === "heart" && heart > .97));
-    greetingCanvas.hidden = !visible;
-    if (!visible) {
-      greeting.classList.remove("is-visible");
+  function gatherDot(layers, x, y, size, alpha, color) {
+    if (alpha < .075) return;
+    const level = Math.min(dustOpacities.length - 1, Math.floor(alpha * dustOpacities.length));
+    let paths = layers.get(color);
+    if (!paths) layers.set(color, paths = []);
+    const path = paths[level] ??= new Path2D();
+    path.rect(x - size * .5, y - size * .5, size, size);
+  }
+  function paintDust(render, layers) {
+    for (const [color, paths] of layers) {
+      render.fillStyle = color;
+      paths.forEach((path, level) => {
+        render.globalAlpha = dustOpacities[level];
+        render.fill(path);
+      });
+    }
+    render.globalAlpha = 1;
+  }
+  function drawTrunk() {
+    const opacity = easeRange(introTime, 3.42, 5.15) * (1 - smooth(clamp(scatter * 1.22))) * (1 - heart);
+    if (opacity < .02) return;
+    const [tipX, tipY] = project(.004, .062, .018);
+    const [rootX, rootY] = project(0, decorationsFloor, .018);
+    const width = unit * .038;
+    const bark = new Path2D();
+    bark.moveTo(tipX - width * .73, tipY);
+    bark.quadraticCurveTo(rootX - width * .61, rootY - width * .9, rootX - width, rootY - width * .19);
+    bark.quadraticCurveTo(rootX, rootY + width * .44, rootX + width, rootY - width * .19);
+    bark.quadraticCurveTo(tipX + width * .68, rootY - width * 1.15, tipX + width * .76, tipY);
+    bark.closePath();
+    context.save();
+    context.clip(bark);
+    const light = context.createLinearGradient(0, tipY, 0, rootY);
+    light.addColorStop(0, "rgba(124,69,85,0)");
+    light.addColorStop(.36, "rgba(125,78,80,.84)");
+    light.addColorStop(.80, "rgba(162,107,96,.81)");
+    light.addColorStop(1, "rgba(148,98,96,.57)");
+    context.fillStyle = light;
+    context.globalAlpha = opacity;
+    context.fill(bark);
+    const shade = context.createLinearGradient(rootX - width, 0, rootX + width, 0);
+    shade.addColorStop(0, "rgba(43,25,39,.57)");
+    shade.addColorStop(.51, "rgba(43,25,39,0)");
+    shade.addColorStop(1, "rgba(251,178,162,.23)");
+    context.fillStyle = shade;
+    context.fill(bark);
+    context.restore();
+
+    const layers = new Map();
+    const scale = clamp(Math.sqrt(unit / 420), .74, 1.45);
+    for (const dot of trunk) {
+      const [x, y, depth] = project(dot.x, dot.y, dot.z);
+      const facingLight = depth > 0 ? 1 : .66;
+      gatherDot(layers, x, y, dot.size * scale, dot.alpha * opacity * facingLight, dot.color);
+    }
+    paintDust(context, layers);
+  }
+  function fillFlightDot(dot, tx, ty, size, side, layers, trails, reach) {
+    const age = greetingTime - dot.delay;
+    if (age < 0) return;
+    const progress = clamp(age / dot.travel);
+    if (progress >= 1) {
+      gatherDot(layers, tx, ty, size, dot.alpha, dot.color);
       return;
     }
-    greetingRaster ??= buildGreetingRaster();
+    const stream = finaleStreams[dot.stream];
+    if (!greetingOrigins[dot.stream]) {
+      const [heartX, heartY] = project(0, crownHeight, 0);
+      const scale = crownSize();
+      greetingOrigins[dot.stream] = toViewport(heartX + stream.dust[0] * scale, heartY - stream.dust[1] * scale);
+    }
+    const [sx, sy] = greetingOrigins[dot.stream];
+    const t = 1 - (1 - progress) ** 1.34;
+    const inverse = 1 - t;
+    const early = 3 * inverse * inverse * t, late = 3 * inverse * t * t;
+    const curl = Math.sin(Math.PI * progress);
+    const spread = reach * side * (.69 + stream.turn * .39 + (dot.seed - .5) * .26);
+    const firstBend = clamp(sx + spread, w * .037, w * .963);
+    const secondBend = clamp(tx + spread * .41, w * .037, w * .963);
+    const lift = reach * (stream.lift + dot.seed * .11);
+    const approach = reach * (.16 + .12 * stream.turn);
+    const flutter = t * tau * 1.48 + dot.seed * tau;
+    const px = sx * inverse ** 3 + firstBend * early + secondBend * late +
+      tx * t ** 3 + curl * Math.sin(flutter) * reach * .034;
+    const py = sy * inverse ** 3 + (sy - lift) * early + (ty - approach) * late +
+      ty * t ** 3 + curl * Math.cos(flutter) * reach * .025;
+    const alpha = dot.alpha * smooth(clamp(progress * 9));
+    gatherDot(layers, px, py, size * (1 + curl * .54), alpha, dot.color);
+    if (dot.seed > .938 && progress > .075 && progress < .82) {
+      const velocityX = (firstBend - sx) * inverse * inverse +
+        2 * (secondBend - firstBend) * inverse * t + (tx - secondBend) * t * t;
+      const velocityY = -lift * inverse * inverse +
+        2 * (ty - approach - sy + lift) * inverse * t + approach * t * t;
+      const length = curl * (.08 + (dot.seed - .938) * 1.3);
+      trails.moveTo(px - velocityX * length, py - velocityY * length);
+      trails.lineTo(px, py);
+    }
+  }
+  function drawGreeting() {
+    const active = greetingTime >= 0;
     const settled = greetingTime >= greetingDuration;
-    greeting.classList.toggle("is-visible", settled);
-    if (settled && greetingSettled) return;
-    const {particles, stamp, width, height, x, y} = greetingRaster;
+    const showParcels = active && mode === "tree" && scatter < .57;
+    const showText = greetingFontReady && (showParcels || (active && mode === "heart" && heart > .97));
+    greetingCanvas.hidden = !(showParcels || showText);
+    greeting.classList.toggle("is-visible", showText && settled);
+    if (greetingCanvas.hidden) return;
+    if (showText) greetingRaster ??= buildGreetingRaster();
+    const paint = settled ? [showText, showParcels, unit.toFixed(2), base.toFixed(2), center.toFixed(2),
+      cameraPitch.toFixed(3), viewBank.toFixed(3)].join(":") : "";
+    if (paint && paint === greetingPaint) return;
+    greetingPaint = paint;
     const render = greetingContext;
     render.setTransform(dpr, 0, 0, dpr, 0, 0);
     render.clearRect(0, 0, w, h);
-    if (settled) {
-      render.shadowColor = "rgba(247,143,209,.68)";
-      render.shadowBlur = 10 * dpr;
-      render.drawImage(stamp, x, y, width, height);
-      render.shadowBlur = 0;
-      greetingSettled = true;
-      return;
-    }
-
+    const layers = new Map();
+    const scriptTrails = new Path2D(), parcelTrails = new Path2D();
     const reach = Math.min(unit, w * .84);
-    const trails = new Path2D();
-    const layers = greetingColors.map(() => greetingOpacities.map(() => new Path2D()));
-    for (const [index, stream] of greetingStreams.entries()) {
-      if (greetingTime >= stream.delay && !greetingOrigins[index]) {
-        greetingOrigins[index] = greetingOrigin(stream.branch);
+    if (showText) {
+      const {particles, stamp, width, height, x, y} = greetingRaster;
+      if (settled) {
+        render.shadowColor = "rgba(247,143,209,.68)";
+        render.shadowBlur = 10 * dpr;
+        render.drawImage(stamp, x, y, width, height);
+        render.shadowBlur = 0;
+      } else {
+        for (const dot of particles) fillFlightDot(dot, x + dot.x, y + dot.y, dot.size, -1, layers, scriptTrails, reach);
       }
     }
-    for (const dot of particles) {
-      const age = greetingTime - dot.delay;
-      if (age <= 0) continue;
-      const tx = x + dot.x, ty = y + dot.y;
-      const [sx, sy] = greetingOrigins[dot.stream];
-      const stream = greetingStreams[dot.stream];
-      const progress = clamp(age / dot.travel);
-      const t = 1 - (1 - progress) ** 1.43;
-      const inverse = 1 - t;
-      const early = 3 * inverse * inverse * t, late = 3 * inverse * t * t;
-      const curl = 4 * progress * (1 - progress);
-      const side = sx < w * .5 ? -1 : 1;
-      const spread = reach * (side * (.44 + Math.abs(stream.bend) * .79) + (dot.seed - .5) * .28);
-      const firstBend = clamp(sx + spread, w * .03, w * .97);
-      const secondBend = clamp(tx + spread * .41, w * .03, w * .97);
-      const lift = reach * (stream.lift + dot.seed * .12);
-      const flutter = Math.sin(t * tau * 1.36 + dot.seed * tau);
-      const px = sx * inverse ** 3 + firstBend * early + secondBend * late +
-        tx * t ** 3 + curl * flutter * reach * .023;
-      const py = sy * inverse ** 3 + (sy - lift) * early + (ty - lift * .74) * late +
-        ty * t ** 3 + curl * Math.cos(t * tau + dot.seed * tau) * reach * .019;
-      const radius = dot.size * (1 + curl * .45);
-      const opacity = (.55 + dot.strength * .42) * smooth(clamp(progress * 8));
-      const layer = layers[Number(dot.seed < .24)][Math.min(4, Math.floor(opacity * 5))];
-      if (opacity > .08) layer.rect(px - radius * .5, py - radius * .5, radius, radius);
-      if (dot.seed > .954 && progress > .08 && progress < .83) {
-        const velocityX = (firstBend - sx) * inverse * inverse +
-          2 * (secondBend - firstBend) * inverse * t + (tx - secondBend) * t * t;
-        const velocityY = -lift * inverse * inverse +
-          2 * (ty - sy + lift * .26) * inverse * t + lift * .74 * t * t;
-        trails.moveTo(px - velocityX * curl * .12, py - velocityY * curl * .12);
-        trails.lineTo(px, py);
+    if (showParcels) {
+      const scale = clamp(Math.sqrt(unit / 420), .74, 1.45);
+      for (const dot of parcelDust) {
+        if (greetingTime < dot.delay) continue;
+        const [px, py] = project(dot.x, dot.y, dot.z, 0);
+        const [x, y] = toViewport(px, py);
+        fillFlightDot(dot, x, y, dot.size * scale, 1, layers, parcelTrails, reach);
       }
     }
-    for (const [color, paths] of layers.entries()) {
-      render.fillStyle = greetingColors[color];
-      for (const [level, path] of paths.entries()) {
-        render.globalAlpha = greetingOpacities[level];
-        render.fill(path);
-      }
+    paintDust(render, layers);
+    if (!settled) {
+      render.lineWidth = .9;
+      render.globalAlpha = .48;
+      render.strokeStyle = "#ffcbe9";
+      render.stroke(scriptTrails);
+      render.strokeStyle = "#ffe0bd";
+      render.stroke(parcelTrails);
+      render.globalAlpha = 1;
     }
-    render.strokeStyle = "#ffcfee";
-    render.globalAlpha = .48;
-    render.lineWidth = 1;
-    render.stroke(trails);
-    render.globalAlpha = 1;
   }
 
   function animate(now) {
@@ -2209,6 +2419,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     context.clearRect(0, 0, w, h);
     meteorShower();
     ground();
+    drawTrunk();
     impactRing();
     frostedBranches();
     if (heart > .015) glow(center, base - unit * .51, unit * .55, "221,65,125", .115 * heart);
@@ -2265,7 +2476,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     introTime = reduced.matches ? introEnd : 0;
     greetingTime = reduced.matches ? greetingDuration : -greetingStart;
     greetingOrigins.length = 0;
-    greetingSettled = false;
+    greetingPaint = "";
     cutCamera = null;
     schedule();
   });
