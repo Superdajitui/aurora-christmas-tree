@@ -1600,7 +1600,9 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const vertical = h < 540 && w > h ? .553 : h * 1.12 > w ? .559 : .615;
     const amount = portrait ? .59 : 1;
     const [, lens, drift, lift, yaw, tilt, focusLift, roll] = camera;
-    const restingBase = h * (portrait && w <= 760 ? .762 : h < 540 ? .743 : .783);
+    const shortLandscape = !portrait && h < 540;
+    const restingBase = h * (portrait && w <= 760 ? .762 : shortLandscape ? .724 : .783) -
+      (shortLandscape ? Math.max(0, 360 - h) * .125 : 0);
     // Leave room above the tree for its floating heart when the controls wrap to a second row.
     const crownClearance = Math.max(h * .23, (restingBase - headerFloor - 10) / 1.145);
     const baseUnit = Math.min(h * vertical, w * .92, crownClearance);
