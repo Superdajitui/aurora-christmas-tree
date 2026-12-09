@@ -1065,19 +1065,52 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   const random = randomGenerator(28012026);
   const heartRandom = randomGenerator(27122026);
   const pointCount = 33000;
-  const pointStride = 12;
+  const pointStride = 13;
   const points = new Float32Array(pointCount * pointStride);
+  // Each row defines one whorl: tip height, branch span, rise toward the trunk, branch count, and angular offset.
+  const whorls = [
+    [.059, .510, .225, 11, .43],
+    [.197, .457, .213, 10, 2.13],
+    [.329, .393, .188, 9, 4.68],
+    [.451, .335, .167, 9, 1.05],
+    [.561, .276, .164, 8, 4.29],
+    [.663, .218, .151, 8, 2.44],
+    [.755, .169, .126, 7, 5.12],
+    [.835, .118, .113, 7, 2.72],
+    [.907, .075, .081, 6, 4.32],
+    [.957, .040, .050, 5, 1.69]
+  ];
+  function branchShape([height, span, rise, count, phase], angle) {
+    const branch = (.5 + .5 * Math.cos(angle * count + phase)) ** .67;
+    const width = span * (.83 + .17 * branch + .048 * Math.cos(angle * 3 + phase) +
+      .027 * Math.sin(angle * (count * 2 + 1) - phase));
+    const tip = height + rise * (.077 * Math.sin(angle * 3 - phase) +
+      .043 * Math.sin(angle * (count + 2) + phase) + .095 * (1 - branch));
+    return [tip, width];
+  }
   function radiusAt(height, angle) {
-    const tier = (height * 9.7 + .14 * Math.sin(angle * 5 + height * 16) + .46) % 1;
-    const skirt = .77 + .25 * Math.pow(1 - tier, .85);
-    return .52 * Math.pow(1 - height, .92) *
-      (skirt + .058 * Math.cos(angle * 7 + height * 26) + .043 * Math.sin(angle * 11 + height * 54));
+    let radius = 0;
+    for (const whorl of whorls) {
+      const rise = whorl[2];
+      if (height < whorl[0] - rise * .24 || height > whorl[0] + rise * 1.22) continue;
+      const [tip, width] = branchShape(whorl, angle);
+      const along = clamp(1 - (height - tip) / rise) ** (1 / 1.36);
+      const edge = smooth(clamp((height - tip + rise * .15) / (rise * .25)));
+      radius = Math.max(radius, width * along * edge);
+    }
+    return radius;
   }
   function garlandAt(height, offset = 0) {
-    const angle = height * tau * 6.42 - 1.1 + offset;
-    const radius = .506 * Math.pow(1 - height, .91);
+    const angle = 5.74 - height * tau * 6.32 + .21 * Math.sin(height * 10) + offset;
+    const span = .51 * (1 - height) ** .96;
+    // The loose ribbon bridges the gaps between tiers and the small notches between boughs.
+    const rim = (.48 * radiusAt(height, angle) + .26 * radiusAt(height - .031, angle - .16) +
+      .26 * radiusAt(height + .031, angle + .16));
+    const radius = .69 * span + .31 * rim;
     return [Math.cos(angle) * radius, height, Math.sin(angle) * radius];
   }
+  const ribbonBase = .086, ribbonTip = .987;
+  const garlandPath = Array.from({length:481}, (_, i) => garlandAt(ribbonBase + i / 480 * (ribbonTip - ribbonBase)));
   function heartPoint() {
     const edge = heartRandom() < .23;
     let x, y, weight;
@@ -1095,23 +1128,44 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const depth = (heartRandom() - .5) * .45 * Math.sqrt(1 - fill * fill);
     return [x * .031 * fill, .51 + y * .033 * fill, depth];
   }
+  const ribbonCount = 3300;
+  const branchWeights = whorls.map(([, span]) => span ** .72);
+  const totalBranchWeight = branchWeights.reduce((sum, weight) => sum + weight, 0);
+  let cumulativeWeight = 0;
+  const branchCutoffs = branchWeights.map(weight => (cumulativeWeight += weight) / totalBranchWeight);
   for (let index = 0; index < pointCount; index++) {
-    const height = .015 + Math.pow(random(), 1.46) * .968;
-    // Slightly irregular branch layers soften the outline and concentrate the frost.
-    const branchHeight = .052 + Math.round((height - .052) * 9.6) / 9.6;
-    const y = index > 3850 && index % 5 < 2
-      ? clamp(branchHeight + (random() - .5) * .052, .018, .97)
-      : height;
-    const angle = random() * tau;
-    const radius = radiusAt(y, angle) * (.28 + Math.pow(random(), .41) * .74);
+    let x, y, z, frost;
+    if (index < ribbonCount) {
+      const height = ribbonBase + random() ** 1.15 * (ribbonTip - ribbonBase);
+      const [rx, ry, rz] = garlandAt(height, (random() - .5) * .35);
+      const spread = .011 + .025 * (1 - height);
+      x = rx + (random() - .5) * spread;
+      y = ry + (random() - .5) * spread * .81;
+      z = rz + (random() - .5) * spread;
+      frost = .63 + .37 * random();
+    } else {
+      const randomBranch = random();
+      const whorl = whorls[branchCutoffs.findIndex(cutoff => randomBranch < cutoff)];
+      const angle = random() * tau;
+      const [tip, width] = branchShape(whorl, angle);
+      const rise = whorl[2];
+      const edge = random() < .42;
+      const along = edge ? .77 + .23 * random() ** .63 : .08 + .92 * random() ** .77;
+      const radius = width * along * (.96 + .09 * random());
+      const curl = angle + .08 * (1 - along) * Math.sin(whorl[3] * angle + whorl[4]);
+      const needles = (random() - .5) * (edge ? .17 : .24);
+      const under = edge ? 0 : random() ** 1.55 * .25;
+      x = Math.cos(curl) * radius;
+      y = clamp(tip + rise * (1 - along ** 1.36 + needles - under), .026, .992);
+      z = Math.sin(curl) * radius;
+      frost = clamp(.12 + .58 * along ** 1.25 + .32 * random() + (edge ? .19 : -.16) - .69 * under);
+    }
     const driftAngle = random() * tau;
     const driftRadius = .12 + Math.pow(random(), .58) * 1.05;
-    const belt = index < 3850;
-    const ribbon = belt ? garlandAt(y, (random() - .5) * .42) : null;
     const n = index * pointStride;
-    points[n] = belt ? ribbon[0] + (random() - .5) * .035 : Math.cos(angle) * radius;
-    points[n + 1] = belt ? y + (random() - .5) * .035 : y + .014 * Math.sin(angle * 3);
-    points[n + 2] = belt ? ribbon[2] + (random() - .5) * .035 : Math.sin(angle) * radius;
+    points[n] = x;
+    points[n + 1] = y;
+    points[n + 2] = z;
     points[n + 3] = Math.cos(driftAngle) * driftRadius;
     points[n + 4] = .49 + (random() - .5) * 1.37;
     points[n + 5] = Math.sin(driftAngle) * driftRadius;
@@ -1119,26 +1173,27 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     points[n + 7] = random();
     points[n + 8] = random();
     points.set(heartPoint(), n + 9);
+    points[n + 12] = frost;
   }
   const crownDust = Array.from({length: 490}, (_, i) => {
     const n = (113 + i * 53) % pointCount * pointStride;
     return [points[n + 9], points[n + 10] - .51, points[n + 6], points[n + 8]];
   });
-  const branchGlints = Array.from({length: 42}, (_, i) => {
-    const n = (3979 + i * 587) % pointCount * pointStride;
-    return [points[n], points[n + 1], points[n + 2]];
-  });
+  const branchGlints = whorls.flatMap(whorl => Array.from({length: 9}, (_, i) => {
+    const angle = (i + random()) / 9 * tau;
+    const [tip, width] = branchShape(whorl, angle);
+    const radius = width * (.80 + .19 * random());
+    return [Math.cos(angle) * radius, tip + whorl[2] * (.03 + .27 * random()), Math.sin(angle) * radius];
+  }));
   const snow = Array.from({length: 140}, () => [random(), random(), random(), random()]);
   const orbits = Array.from({length: 1500}, (_, i) => {
     const ring = i % 3;
     return [random() * tau, [.53, .68, .87][ring] + (random() - .5) * .03, random(), ring];
   });
   const decorations = [
-    [.15, .91, "gold"], [.18, -.36, "red"], [.26, 2.01, "green"], [.3, 5.15, "bell"],
-    [.33, 2.43, "snow"], [.39, .25, "red"], [.43, 2.71, "gold"], [.47, 1.34, "bell"],
-    [.51, 2.22, "red"], [.56, 5.06, "snow"], [.59, .37, "bell"], [.64, 2.36, "red"],
-    [.69, .63, "red"], [.73, 2.82, "bell"], [.78, 1.28, "snow"], [.83, .25, "bell"],
-    [.88, 2.24, "green"]
+    [.158, .91, "gold"], [.236, -.36, "red"], [.35, 2.43, "snow"],
+    [.479, .25, "red"], [.592, 1.34, "bell"], [.685, 5.06, "snow"],
+    [.778, 2.36, "green"], [.862, .63, "red"]
   ];
   let w = 1, h = 1, dpr = 1, unit = 1, center = 0, base = 0, zoom = 1, targetZoom = 1;
   let time = 0, angle = .06, targetAngle = .06, lastFrame = 0, frame = 0;
@@ -1186,10 +1241,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   let sizeDirty = true;
 
   const vertexSource = [
-    "attribute vec3 aTree; attribute vec3 aCloud; attribute vec3 aLight; attribute vec3 aHeart;",
+    "attribute vec3 aTree; attribute vec3 aCloud; attribute vec3 aLight; attribute vec3 aHeart; attribute float aFrost;",
     "uniform vec2 uViewport; uniform vec2 uOrigin;",
     "uniform float uUnit, uDpr, uTime, uOpening, uScatter, uAngle, uBurst, uHeart, uHeartYaw, uPitch, uGroundCloud, uIntroTime;",
-    "varying vec3 vColor; varying float vOpacity; varying float vHalo;",
+    "varying vec3 vColor; varying float vOpacity;",
     "void main() {",
     "  float lift = 1.0;",
     "  float flowLight = 1.0;",
@@ -1241,13 +1296,15 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     "  vColor = mix(vColor, rose, uHeart);",
     "  vOpacity = reveal * (0.22 + 0.51 * pow(twinkle, 2.0) + 0.24 * aLight.y + sparkle * 0.59);",
     "  vOpacity *= (0.85 + clamp(z, -0.6, 0.6) * 0.25) * (1.0 - uScatter * 0.24) * (1.0 + uHeart * 0.52);",
-    "  vHalo = aLight.y;",
-    "  gl_PointSize = max(1.0, (1.25 + 1.47 * pow(aLight.z, 2.0) + sparkle * 5.5) * (0.76 + uUnit / 1280.0) * uDpr * lens * (1.0 + uHeart * 0.21));",
+    "  float canopy = (1.0 - uScatter) * (1.0 - uHeart);",
+    "  vOpacity *= mix(1.0, 0.49 + 0.88 * aFrost + 0.25 * smoothstep(-0.05, 0.35, z), canopy);",
+    "  vColor = mix(vColor, vec3(1.0,0.91,0.97), canopy * aFrost * 0.57);",
+    "  gl_PointSize = max(1.0, (1.25 + 1.47 * pow(aLight.z, 2.0) + sparkle * 5.5) * (0.76 + uUnit / 1280.0) * uDpr * lens * (1.0 + uHeart * 0.21) * mix(1.0, 0.88 + 0.59 * aFrost, canopy));",
     "}"
   ].join("\n");
   const fragmentSource = [
     "precision mediump float;",
-    "varying vec3 vColor; varying float vOpacity; varying float vHalo;",
+    "varying vec3 vColor; varying float vOpacity;",
     "void main() {",
     "  float r = length(gl_PointCoord - vec2(0.5)) * 2.0;",
     "  float light = (1.0 - smoothstep(0.12, 0.97, r)) * (0.77 + 0.23 * exp(-r * r * 9.0));",
@@ -1274,10 +1331,11 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
-    for (const [index, name] of ["aTree", "aCloud", "aLight", "aHeart"].entries()) {
+    const attributes = [["aTree", 3, 0], ["aCloud", 3, 3], ["aLight", 3, 6], ["aHeart", 3, 9], ["aFrost", 1, 12]];
+    for (const [name, size, offset] of attributes) {
       const location = gl.getAttribLocation(program, name);
       gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, 3, gl.FLOAT, false, pointStride * 4, index * 12);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, pointStride * 4, offset * 4);
     }
     const uploads = {};
     for (const name of ["Viewport", "Origin", "Unit", "Dpr", "Time", "Opening", "Scatter", "Angle", "Burst", "Heart", "HeartYaw", "Pitch", "GroundCloud", "IntroTime"]) {
@@ -1338,6 +1396,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       const age = Math.max(0, introTime - flightEnd);
       const gatherFinish = .23 * easeRange(opening, .78, 1);
       const groundMotion = 1 - Math.exp(-age * 5);
+      const canopy = (1 - scatter) * (1 - heart);
       for (let i = 0; i < points.length; i += pointStride * 5) {
         const y = points[i + 1];
         const seed = points[i + 6], speed = points[i + 7], bright = points[i + 8];
@@ -1383,8 +1442,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
         const px = center + shapeX * lens * unit;
         const screenY = base + (-height * lens + depth * .142) * unit;
         const twinkle = .5 + .5 * Math.sin(points[i + 6] * 57 + time * (1 + points[i + 7]));
-        render.globalAlpha = reveal * (.20 + .51 * twinkle * twinkle) * (1 - scatter * .24) * (1 + heart * .40);
-        const size = (.58 + points[i + 8] * points[i + 8] * 1.25) * (1 + heart * .21);
+        const frost = points[i + 12];
+        const light = 1 + canopy * (.99 * frost - .46);
+        render.globalAlpha = clamp(reveal * (.20 + .51 * twinkle * twinkle) * (1 - scatter * .24) * (1 + heart * .40) * light);
+        const size = (.58 + bright * bright * 1.25) * (1 + heart * .21) * (1 + canopy * (.55 * frost - .11));
         render.fillRect(px, screenY, size, size);
       }
       render.globalAlpha = 1;
@@ -1550,14 +1611,15 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
 
   function garland() {
     const ribbon = easeRange(introTime, 4.16, 6.75);
-    const count = Math.floor(360 * Math.min(.985, opening, ribbon));
+    const count = Math.floor((garlandPath.length - 1) * Math.min(1, opening, ribbon));
     const fade = 1 - smooth(clamp(scatter * 1.35));
     if (fade < .012 || count < 1) return;
     const paths = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
     let prior;
     for (let i = 0; i <= count; i++) {
-      const y = .012 + (i / 360) * .973;
-      const p = project(...garlandAt(y));
+      const point = garlandPath[i];
+      const p = project(...point);
+      const y = point[1];
       if (prior) {
         const bin = clamp(Math.floor((Math.atan2(p[2], Math.max(.026, .48 * (1 - y))) + .8) / .39), 0, 3);
         paths[bin].moveTo(prior[0], prior[1]);
@@ -1570,15 +1632,15 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     for (let i = 0; i < paths.length; i++) {
       const weight = [.145, .32, .58, .94][i] * fade;
       context.strokeStyle = "#f178b7";
-      context.lineWidth = 9.8 * scale;
-      context.globalAlpha = weight * .16;
+      context.lineWidth = 13 * scale;
+      context.globalAlpha = weight * .22;
       context.stroke(paths[i]);
-      context.lineWidth = 4.2 * scale;
-      context.globalAlpha = weight * .36;
+      context.lineWidth = 5.8 * scale;
+      context.globalAlpha = weight * .39;
       context.stroke(paths[i]);
       context.strokeStyle = "#ffe6f1";
-      context.lineWidth = 1.40 * scale;
-      context.globalAlpha = weight;
+      context.lineWidth = 1.48 * scale;
+      context.globalAlpha = weight * .70;
       context.stroke(paths[i]);
     }
     context.globalAlpha = 1;
@@ -1747,16 +1809,15 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   function frostedBranches() {
     const opacity = (1 - scatter) ** 2 * (1 - heart);
     if (opacity < .025 || opening < .08) return;
-    for (let i = 0; i < 9; i++) {
-      const height = .055 + i * .103;
-      const reveal = easeRange(opening, height, height + .11);
+    for (const [tip, span, rise] of whorls) {
+      const reveal = easeRange(opening, tip, tip + .08);
       if (reveal <= 0) break;
-      const [x, y] = project(0, height, 0);
-      const width = unit * (.07 + .43 * (1 - height) ** .91);
+      const [x, y] = project(0, tip + rise * .25, span * .43);
+      const width = unit * span * .92;
       context.save();
       context.translate(x, y);
-      context.scale(width, width * .31);
-      glow(0, 0, 1, "247,157,214", opacity * reveal * (.10 + .035 * Math.sin(time * 1.34 + i)));
+      context.scale(width, unit * rise * .38);
+      glow(0, 0, 1, "247,151,206", opacity * reveal * (.17 + .035 * Math.sin(time * 1.34 + tip * 12)));
       context.restore();
     }
   }
@@ -1770,7 +1831,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       const flash = ((.5 + .5 * Math.sin(time * (1.65 + index % 5 * .58) + index * 5.47)) ** 9) * fade;
       if (flash < .18) continue;
       const [x, y] = project(...point);
-      const radius = clamp(unit * .014, 4, 14) * (.55 + flash * .45);
+      const radius = clamp(unit * .012, 3.5, 11) * (.55 + flash * .45);
       context.globalAlpha = flash * .81;
       context.fill(starShape(x, y, radius, .12, 4, 0));
     }
@@ -1845,7 +1906,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       const radius = radiusAt(y, theta) * .99;
       const [x, py, z] = project(Math.cos(theta) * radius, y, Math.sin(theta) * radius);
       const detailed = kind === "bell" || kind === "snow";
-      const size = clamp(unit * (detailed ? .021 : .010), 3, 15) * (1 + z * .41);
+      const size = clamp(unit * (detailed ? .017 : .008), 3, 12) * (1 + z * .41);
       context.save();
       context.globalAlpha = fade * clamp(.78 + z * .92, .28, .99);
       context.translate(x, py);
