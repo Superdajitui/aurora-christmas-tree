@@ -1249,13 +1249,13 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   let cameraYaw = .06, cameraPitch = 0, snowPanX = 0, snowPanY = 0;
   let viewBank = 0, viewScale = 1, headerFloor = 0, hintTop = 0;
   const crownHeight = 1.064;
-  const greetingStart = 7.24, greetingDuration = 3.14;
+  const greetingStart = 7.24, greetingDuration = 3.14, heartGreetingDuration = 3.55;
   const greetingColors = ["#fff1fc", "#f6badf"];
   const dustOpacities = [.14, .34, .55, .74, .93];
   let greetingTime = reduced.matches ? greetingDuration : -greetingStart;
   let greetingFontReady = false, greetingRaster, greetingPaint = "";
-  let interactiveFinale = false, crownRetreat = false, wordReset = false, replayGuard = false;
-  let wordAssembly = 0, parcelAssembly = 0, trunkAssembly = reduced.matches ? 1 : 0;
+  let interactiveFinale = false, finaleKind = "crown", finaleRetreat = false, replayGuard = false;
+  let trunkAssembly = reduced.matches ? 1 : 0;
   const greetingOrigins = [];
   const decorationsFloor = -.043;
   const {trunk, gifts} = groundDecorations(decorationsFloor);
@@ -1270,7 +1270,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const arrival = 1.12 + index * .49 + clamp(.5 - (dot.x - x) * 5) * .32 + (seed - .5) * .11;
     const travel = .90 + finaleRandom() * .24;
     return {
-      ...dot, seed, order: index / Math.max(1, gifts.length - 1), stream: Math.floor(finaleRandom() * finaleStreams.length),
+      ...dot, seed, stream: Math.floor(finaleRandom() * finaleStreams.length),
       delay: Math.max(.025, arrival - travel), travel
     };
   }));
@@ -2000,7 +2000,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const arrivalFlash = appear * (1 - appear);
     context.save();
     context.globalAlpha = opacity;
-    const release = interactiveFinale ? 0 : easeRange(greetingTime, -.10, .11) * (1 - easeRange(greetingTime, .35, 1.38));
+    const release = finaleKind === "crown" && !finaleRetreat
+      ? easeRange(greetingTime, -.10, .11) * (1 - easeRange(greetingTime, .35, 1.38)) : 0;
     glow(x, y, width * (1.28 + release * .28), "231,117,188", .28 + arrivalFlash * 1.7 + release * .53);
     context.fillStyle = "#ffe0f0";
     for (const [px, py, glint, radius] of crownDust) {
@@ -2233,9 +2234,14 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
         const across = clamp((px - padding) / inkWidth);
         const arrival = 1.02 + across * 1.77 + (seed - .5) * .13;
         const travel = .88 + .32 * random();
+        const fromMiddle = Math.abs(across - .5) * 2;
+        const fromBottom = clamp(1 - (py - padding) / inkHeight);
+        const heartTravel = .96 + .20 * (1 - seed) + fromMiddle * .15;
+        const heartArrival = 1.03 + fromMiddle * 1.30 + fromBottom * 1.05 + (seed - .5) * .10;
         particles.push({
-          x: px, y: py, stream, seed, travel, order: across,
+          x: px, y: py, stream, seed, travel, heartTravel,
           delay: Math.max(.015, arrival - travel),
+          heartDelay: Math.max(.025, heartArrival - heartTravel),
           color: greetingColors[Number(seed < .24)],
           alpha: .55 + strength * .42,
           size: step / scale * (.49 + strength * .32 + seed * .25)
@@ -2351,45 +2357,95 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       trails.lineTo(px, py);
     }
   }
+  function heartTipOrigin() {
+    // The bottom cusp is on the heart's vertical axis, so yaw does not shift it.
+    const pulse = 1 + .018 * Math.sin(time * 2.3) + burstPulse() * .13;
+    const [x, y] = project(0, .51 - 14 * .033 * pulse, 0, 0);
+    return toViewport(x, y);
+  }
+  function fillHeartFlightDot(dot, tx, ty, age, layers, trails, reach, [sx, sy]) {
+    const elapsed = age - dot.heartDelay;
+    if (elapsed < 0) return;
+    const progress = elapsed / dot.heartTravel;
+    if (progress >= 1) {
+      gatherDot(layers, tx, ty, dot.size, dot.alpha, dot.color);
+      return;
+    }
+
+    const fanStart = .34 + .15 * dot.seed;
+    const fan = clamp((progress - fanStart) / (1 - fanStart));
+    const flare = 4 * fan * (1 - fan);
+    const fall = smooth(progress);
+    const flutter = Math.sin((progress * 1.46 + dot.seed * 2.7) * tau);
+    const dx = tx - sx, dy = ty - sy;
+    const drift = (dot.seed - .5) * reach * .074 * progress * (1 - progress);
+    const spread = (Math.sign(dx) * .027 + flutter * .024) * reach * flare;
+    const px = clamp(sx + dx * smooth(fan) + drift + spread, w * .025, w * .975);
+    const py = sy + dy * fall + reach * (.014 * flutter - .010) * flare * flare;
+    const alpha = dot.alpha * smooth(clamp(progress * 11));
+    gatherDot(layers, px, py, dot.size * (.86 + .14 * progress + .32 * flare), alpha, dot.color);
+
+    if (dot.seed > .955 && progress > .10 && progress < .87) {
+      const stretch = .023 + (dot.seed - .955) * .52;
+      const vx = dx * 6 * fan * (1 - fan) / (1 - fanStart);
+      const vy = dy * 6 * progress * (1 - progress);
+      trails.moveTo(px - vx * stretch, py - vy * stretch);
+      trails.lineTo(px, py);
+    }
+  }
+  function finaleLength(kind) {
+    return kind === "heart" ? heartGreetingDuration : greetingDuration;
+  }
   function updateAssemblies(dt, motion) {
-    const treeReady = mode === "tree" && (!motion || (scatter < .68 && heart < .39));
-    const heartReady = mode === "heart" && (!motion || heart > .58);
-    const step = (value, ready, gather, disperse) => {
-      if (!motion) return Number(ready);
-      return ready ? Math.min(1, value + dt / gather) : Math.max(0, value - dt / disperse);
-    };
-    trunkAssembly = step(trunkAssembly, treeReady && introTime >= 3.42, 1.06, .76);
+    const stemReady = mode === "tree" && introTime >= 3.42 && (!motion || (scatter < .68 && heart < .39));
+    if (!motion) trunkAssembly = Number(stemReady);
+    else if (stemReady) trunkAssembly = Math.min(1, trunkAssembly + dt / 1.06);
+    else trunkAssembly = Math.max(0, trunkAssembly - dt / .76);
+
+    const nextFinale = mode === "tree" ? "crown" : mode === "heart" ? "heart" : null;
+    if (!motion) {
+      finaleKind = nextFinale;
+      finaleRetreat = false;
+      greetingTime = finaleLength(finaleKind);
+      replayGuard = false;
+      return;
+    }
     if (!interactiveFinale) {
-      greetingTime = motion ? Math.min(greetingDuration, greetingTime + dt) : greetingDuration;
+      greetingTime = Math.min(greetingDuration, greetingTime + dt);
       if (greetingTime >= greetingDuration) replayGuard = false;
       return;
     }
-    if (crownRetreat) {
-      greetingTime = motion ? Math.max(0, greetingTime - dt * 3.7) : 0;
-      crownRetreat = greetingTime > 0;
+    if (finaleRetreat) {
+      greetingTime = Math.max(0, greetingTime - dt * 3.8);
+      if (greetingTime > 0) return;
+      finaleKind = null;
+      finaleRetreat = false;
+      greetingOrigins.length = 0;
     }
-    const textReady = (treeReady || heartReady) && (!motion || !wordReset);
-    wordAssembly = step(wordAssembly, textReady && !crownRetreat, 1.12, .67);
-    parcelAssembly = step(parcelAssembly, treeReady && !crownRetreat, 1.30, .78);
-    if (wordAssembly === 0) wordReset = false;
+    if (!finaleKind) {
+      const treeComplete = opening >= 1 && scatter < .025 && heart < .018;
+      const heartComplete = heart > .978;
+      if ((nextFinale === "crown" && treeComplete) || (nextFinale === "heart" && heartComplete)) {
+        finaleKind = nextFinale;
+        greetingTime = 0;
+      }
+    }
+    if (finaleKind) greetingTime = Math.min(finaleLength(finaleKind), greetingTime + dt);
   }
   function drawGreeting() {
-    const crownFlight = !interactiveFinale || crownRetreat;
-    const crownFinished = crownFlight && greetingTime >= greetingDuration;
-    const showParcels = crownFlight ? greetingTime >= 0 : parcelAssembly > 0;
-    const showText = greetingFontReady && (crownFlight ? greetingTime >= 0 : wordAssembly > 0);
-    const textFinished = crownFlight ? crownFinished : wordAssembly === 1;
-    const parcelsFinished = crownFlight ? crownFinished : parcelAssembly === 1;
+    const visible = finaleKind !== null && greetingTime >= 0;
+    const showParcels = visible && finaleKind === "crown";
+    const showText = visible && greetingFontReady;
+    const settled = visible && greetingTime >= finaleLength(finaleKind);
     greetingCanvas.hidden = !(showParcels || showText);
-    greeting.classList.toggle("is-visible", showText && textFinished);
+    greeting.classList.toggle("is-visible", showText && settled);
     if (greetingCanvas.hidden) {
       greetingPaint = "";
       return;
     }
 
     if (showText) greetingRaster ??= buildGreetingRaster();
-    const quiet = (!showText || textFinished) && (!showParcels || parcelsFinished);
-    const paint = quiet ? [showText, showParcels, unit.toFixed(2), base.toFixed(2), center.toFixed(2),
+    const paint = settled ? [showText, showParcels, unit.toFixed(2), base.toFixed(2), center.toFixed(2),
       cameraPitch.toFixed(3), viewBank.toFixed(3)].join(":") : "";
     if (paint && paint === greetingPaint) return;
     greetingPaint = paint;
@@ -2401,30 +2457,31 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const reach = Math.min(unit, w * .84);
     if (showText) {
       const {particles, stamp, width, height, x, y} = greetingRaster;
-      if (textFinished) {
+      if (settled) {
         render.shadowColor = "rgba(247,143,209,.68)";
         render.shadowBlur = 10 * dpr;
         render.drawImage(stamp, x, y, width, height);
         render.shadowBlur = 0;
+      } else if (showParcels) {
+        for (const dot of particles) fillFlightDot(dot, x + dot.x, y + dot.y, dot.size, -1, layers, scriptTrails, reach);
       } else {
+        const tip = heartTipOrigin();
         for (const dot of particles) {
-          if (crownFlight) fillFlightDot(dot, x + dot.x, y + dot.y, dot.size, -1, layers, scriptTrails, reach);
-          else assembleDot(layers, dot, x + dot.x, y + dot.y, dot.size, wordAssembly, reach * .72);
+          fillHeartFlightDot(dot, x + dot.x, y + dot.y, greetingTime, layers, scriptTrails, reach, tip);
         }
       }
     }
     if (showParcels) {
       const scale = clamp(Math.sqrt(unit / 420), .74, 1.45);
       for (const dot of parcelDust) {
-        if (crownFlight && greetingTime < dot.delay) continue;
+        if (greetingTime < dot.delay) continue;
         const [px, py] = project(dot.x, dot.y, dot.z, 0);
         const [x, y] = toViewport(px, py);
-        if (crownFlight) fillFlightDot(dot, x, y, dot.size * scale, 1, layers, parcelTrails, reach);
-        else assembleDot(layers, dot, x, y, dot.size * scale, parcelAssembly, reach * .55);
+        fillFlightDot(dot, x, y, dot.size * scale, 1, layers, parcelTrails, reach);
       }
     }
     paintDust(render, layers);
-    if (crownFlight && !crownFinished) {
+    if (!settled) {
       render.lineWidth = .9;
       render.globalAlpha = .48;
       render.strokeStyle = "#ffcbe9";
@@ -2497,13 +2554,13 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       finishIntro();
       return;
     }
-    if (!interactiveFinale) {
-      interactiveFinale = true;
-      const settled = greetingTime >= greetingDuration;
-      wordAssembly = parcelAssembly = Number(settled);
-      crownRetreat = greetingTime > 0 && !settled;
+    interactiveFinale = true;
+    finaleRetreat = finaleKind !== null && greetingTime > 0;
+    if (!finaleRetreat) {
+      finaleKind = null;
+      greetingTime = 0;
+      greetingOrigins.length = 0;
     }
-    if (mode !== "scatter" && nextMode !== "scatter") wordReset = wordAssembly > 0;
     finishIntro();
     mode = nextMode;
     const scattered = mode === "scatter";
@@ -2535,8 +2592,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     time = 0;
     introTime = reduced.matches ? introEnd : 0;
     greetingTime = reduced.matches ? greetingDuration : -greetingStart;
-    interactiveFinale = crownRetreat = wordReset = false;
-    wordAssembly = parcelAssembly = 0;
+    interactiveFinale = finaleRetreat = false;
+    finaleKind = "crown";
     trunkAssembly = reduced.matches ? 1 : 0;
     replayGuard = !reduced.matches;
     greetingOrigins.length = 0;
