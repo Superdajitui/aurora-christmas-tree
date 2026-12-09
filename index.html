@@ -1167,14 +1167,19 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       weight = edge ? Math.hypot(dx / .031, dy / .033) / 25 : Math.abs(x * dy - y * dx) / (.031 * .033 * 357);
     } while (heartRandom() > weight);
     const fill = edge ? .95 + .05 * heartRandom() : Math.sqrt(heartRandom()) * .98;
-    const depth = (heartRandom() - .5) * .45 * Math.sqrt(1 - fill * fill);
-    let arrival = .627 + .206 * (1 - fill) + .040 * (.5 + depth / .45);
+    const grain = heartRandom();
+    const depth = (grain - .5) * .45 * Math.sqrt(1 - fill * fill);
+    let arrival = .631 + .147 * (1 - fill) + .019 * grain;
     if (edge) {
-      // The two sides start at the same tip and advance at equal arc-length speed.
       const offset = Math.abs(t - Math.PI) / Math.PI * heartArcSteps;
       const step = Math.min(heartArcSteps - 1, Math.floor(offset));
       const length = heartArc[step] + (heartArc[step + 1] - heartArc[step]) * (offset - step);
-      arrival = .485 * length / heartArc[heartArcSteps];
+      const arc = length / heartArc[heartArcSteps];
+      const offsetWeight = 4 * arc * (1 - arc);
+      // Let one lobe lead midway through the climb while both sides share the endpoints.
+      const lobeLag = (x < 0 ? -.034 : .027) * offsetWeight;
+      const grainLag = (grain - .5) * (.008 + .023 * offsetWeight);
+      arrival = clamp(arc * .415 + lobeLag + grainLag, 0, .419);
     }
     return [x * fill, .51 + y * fill, depth, arrival];
   }
@@ -1299,7 +1304,11 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   let opening = reduced.matches ? 1 : 0, groundCloud = 0;
   let mode = "tree";
   let scatter = 0, targetScatter = 0, heart = 0, targetHeart = 0, heartWait = 0;
-  let heartReveal = 0, heartThump = 0;
+  let heartTraceTime = 0, heartTraceOpacity = 0, heartReveal = 0, heartThump = 0;
+  const fleckRandom = randomGenerator(338629);
+  const heartTraceFlecks = Array.from({length:42}, () => ({
+    phase: fleckRandom(), spread: fleckRandom(), light: fleckRandom()
+  }));
   let burst = 9, hue = 0, meteorTime = Infinity;
   const meteors = [
     [.03, .11, 0, 1.0], [.53, .05, .12, .86], [.25, .03, .29, .71], [.79, .16, .4, .91],
@@ -1358,13 +1367,27 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     "  float hs = sin(uHeartYaw), hc = cos(uHeartYaw);",
     "  vec3 heart = vec3(aHeart.x*hc + aHeart.z*hs, aHeart.y, aHeart.z*hc - aHeart.x*hs);",
     "  heart += (heart - vec3(0.0, 0.51, 0.0)) * (0.018 * sin(uTime * 2.3) + uBurst * 0.13 + uHeartMotion.y * 0.095);",
-    "  float gathered = 0.0, trace = 0.0;",
+    "  float heartMix = 0.0, trace = 0.0;",
+    "  vec3 shape = rotated;",
     "  if (uHeart > 0.001) {",
-    "    gathered = smoothstep(aHeart.w, aHeart.w + 0.126, uHeartMotion.x);",
-    "    trace = step(aHeart.w, 0.62) * gathered * (1.0 - smoothstep(0.0, 0.11, uHeartMotion.x - aHeart.w - 0.126));",
+    "    float travel = 0.144 + aLight.y * 0.057;",
+    "    float progress = clamp((uHeartMotion.x - aHeart.w) / travel, 0.0, 1.0);",
+    "    float gathered = progress * progress * (3.0 - 2.0 * progress);",
+    "    heartMix = uHeart * gathered;",
+    "    float inner = step(0.62, aHeart.w);",
+    "    float wave = sin(uTime * 1.4 + aHeart.y * 10.0 + abs(aHeart.x) * 4.0 + aHeart.z * 7.0);",
+    "    heart.z += 0.022 * inner * smoothstep(0.87, 1.0, uHeartMotion.x) * wave;",
+    "    vec3 route = heart - rotated;",
+    "    float tail = 1.0 - progress;",
+    "    float squareProgress = progress * progress;",
+    "    float overshoot = (11.2 + aLight.x * 4.5) * squareProgress * squareProgress * tail * tail * max(0.0, progress - 0.37);",
+    "    float turn = (0.29 + aLight.y * 0.32) / (1.0 + dot(route.xy, route.xy) * 0.92);",
+    "    turn *= (2.0 * step(0.0, aHeart.x) - 1.0) * (1.0 - 2.0 * step(0.84, aLight.x));",
+    "    vec3 bend = vec3(-route.y * turn, route.x * turn + 0.028 + aLight.x * 0.046, (aLight.z - 0.5) * 0.23 + route.y * 0.09);",
+    "    float flow = 4.0 * heartMix * (1.0 - gathered);",
+    "    shape += route * (heartMix + uHeart * overshoot) + bend * flow;",
+    "    trace = (1.0 - inner) * gathered * (1.0 - smoothstep(0.0, 0.11, uHeartMotion.x - aHeart.w - travel));",
     "  }",
-    "  float heartMix = uHeart * gathered;",
-    "  vec3 shape = mix(rotated, heart, heartMix);",
     "  float cp = cos(uPitch), sp = sin(uPitch);",
     "  float y = 0.49 + (shape.y - 0.49) * cp - shape.z * sp;",
     "  float z = (shape.y - 0.49) * sp + shape.z * cp;",
@@ -1486,6 +1509,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       const cp = Math.cos(cameraPitch), sp = Math.sin(cameraPitch);
       const hc = Math.cos(heartYaw()), hs = Math.sin(heartYaw());
       const pulse = heartScale();
+      const heartWave = .022 * easeRange(heartReveal, .87, 1);
       const forming = introTime < riseEnd + .25;
       const age = Math.max(0, introTime - flightEnd);
       const gatherFinish = .23 * easeRange(opening, .78, 1);
@@ -1526,14 +1550,31 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
         const x = formingX * (1 - scatter) + points[i + 3] * (scatter + spread);
         const py = formingY * (1 - scatter) + points[i + 4] * scatter + (points[i + 4] - .47) * spread;
         const z = formingZ * (1 - scatter) + points[i + 5] * (scatter + spread);
-        const hx = points[i + 9], hz = points[i + 11];
-        const arrival = points[i + 12];
-        const gathered = heart > .001 ? easeRange(heartReveal, arrival, arrival + .126) : 0;
-        const trace = arrival < .62 ? gathered * (1 - easeRange(heartReveal - arrival - .126, 0, .11)) : 0;
-        const heartMix = heart * gathered;
-        const shapeX = (x * c + z * s) * (1 - heartMix) + (hx * hc + hz * hs) * pulse * heartMix;
-        const shapeY = py * (1 - heartMix) + (.51 + (points[i + 10] - .51) * pulse) * heartMix;
-        const rotatedDepth = (z * c - x * s) * (1 - heartMix) + (hz * hc - hx * hs) * pulse * heartMix;
+        let shapeX = x * c + z * s, shapeY = py, rotatedDepth = z * c - x * s;
+        let heartMix = 0, trace = 0;
+        if (heart > .001) {
+          const hx = points[i + 9], hy = points[i + 10], hz = points[i + 11];
+          const arrival = points[i + 12];
+          const travel = .144 + speed * .057;
+          const progress = clamp((heartReveal - arrival) / travel);
+          const gathered = smooth(progress);
+          heartMix = heart * gathered;
+          const interior = arrival >= .62;
+          const wave = interior && heartWave ? heartWave * Math.sin(time * 1.4 + hy * 10 + Math.abs(hx) * 4 + hz * 7) : 0;
+          const dx = (hx * hc + hz * hs) * pulse - shapeX;
+          const dy = .51 + (hy - .51) * pulse - shapeY;
+          const dz = (hz * hc - hx * hs) * pulse + wave - rotatedDepth;
+          const tail = 1 - progress;
+          const overshoot = (11.2 + seed * 4.5) * progress ** 4 * tail * tail * Math.max(0, progress - .37);
+          const pull = heartMix + heart * overshoot;
+          const turnSign = (hx < 0 ? -1 : 1) * (seed >= .84 ? -1 : 1);
+          const turn = (.29 + speed * .32) * turnSign / (1 + (dx * dx + dy * dy) * .92);
+          const flow = 4 * heartMix * (1 - gathered);
+          shapeX += dx * pull - dy * turn * flow;
+          shapeY += dy * pull + (dx * turn + .028 + seed * .046) * flow;
+          rotatedDepth += dz * pull + ((bright - .5) * .23 + dy * .09) * flow;
+          if (!interior) trace = gathered * (1 - easeRange(heartReveal - arrival - travel, 0, .11));
+        }
         const height = .49 + (shapeY - .49) * cp - rotatedDepth * sp;
         const depth = (shapeY - .49) * sp + rotatedDepth * cp;
         const lens = 1 + depth * .13;
@@ -2242,6 +2283,74 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const [x, y] = heartContour(Math.PI * (1 - (left + offset) / heartArcSteps));
     return [x * side, y];
   }
+  function traceHeartPoint(side, along, scale, yaw) {
+    const [x, y] = ringSample(side, clamp(along));
+    const lift = Math.sin(Math.PI * along);
+    const wave = along * tau * (side < 0 ? 1.08 : .86) - time * 2.48;
+    const bend = 1 + lift * .038 * Math.sin(wave);
+    const [px, py] = project((x * bend + side * lift * .019) * scale,
+      .51 + (y * bend + lift * .023 * Math.cos(wave)) * scale,
+      lift * .049 * Math.cos(wave + side * .7), yaw);
+    const margin = Math.min(w * .073, 25);
+    const left = clamp((margin - px) / margin);
+    const right = clamp((px - w + margin) / margin);
+    return [px + margin * .42 * (left * left - right * right), py];
+  }
+  function drawHeartTraces() {
+    if (heartTraceOpacity <= 0 || heartReveal <= .009 || heartReveal >= .665 || heart < .015) return;
+    const progress = clamp((heartReveal - .018) / .505);
+    const fade = easeRange(heartReveal, .009, .074) * (1 - easeRange(heartReveal, .48, .665)) *
+      Math.min(1, heart ** 2.2 * 5) * heartTraceOpacity;
+    const scale = heartScale();
+    const yaw = heartYaw();
+    context.save();
+    context.lineCap = "round";
+    for (const side of [-1, 1]) {
+      const crossover = Math.sin(Math.PI * progress);
+      const lead = side < 0 ? .075 : -.059;
+      const swing = .022 * Math.sin(progress * tau * 1.3 + side);
+      const head = clamp(progress + crossover * (lead + swing));
+      const reach = .16 + .095 * Math.sin(progress * Math.PI) + (side < 0 ? .021 : 0);
+      for (let segment = 0; segment < 7; segment++) {
+        const to = head - segment * reach / 7;
+        if (to <= 0) break;
+        const from = Math.max(0, to - reach / 7 * 1.04);
+        const trail = new Path2D();
+        for (let i = 0; i <= 5; i++) {
+          const [px, py] = traceHeartPoint(side, from + (to - from) * i / 5, scale, yaw);
+          if (i === 0) trail.moveTo(px, py);
+          else trail.lineTo(px, py);
+        }
+        const strength = (1 - segment / 7) ** 1.55 * fade;
+        context.strokeStyle = "#ff9ccf";
+        context.lineWidth = 3.8 + strength * 3.5;
+        context.globalAlpha = strength * .16;
+        context.stroke(trail);
+        context.strokeStyle = "#ffedf8";
+        context.globalAlpha = strength * .55;
+        context.lineWidth = 1.02 + strength * 1.36;
+        context.stroke(trail);
+      }
+
+      const [px, py] = traceHeartPoint(side, head, scale, yaw);
+      context.globalAlpha = fade;
+      glow(px, py, clamp(unit * .042, 8, 20), "249,143,204", .57);
+      glow(px, py, clamp(unit * .015, 3, 8), "255,232,247", .91);
+      context.fillStyle = "#ffe5f5";
+      for (const {phase, spread, light} of heartTraceFlecks) {
+        const age = (heartReveal * 3.1 + phase) % 1;
+        const along = head - age * reach * (1.04 + spread * .65);
+        if (along <= 0) continue;
+        const [x, y] = traceHeartPoint(side, along, scale, yaw);
+        const spin = age * tau * (1.3 + light) + phase * 19 + side;
+        const drift = unit * age * (.010 + spread ** 2 * .081);
+        const size = .56 + light ** 2 * 1.58;
+        context.globalAlpha = fade * Math.sin(age * Math.PI) * (1 - age * .62) * (.50 + light * .50);
+        context.fillRect(x + Math.cos(spin) * drift, y + Math.sin(spin) * drift + age * drift * .46, size, size);
+      }
+    }
+    context.restore();
+  }
   function buildGreetingRaster() {
     const mask = document.createElement("canvas");
     const ink = mask.getContext("2d", {willReadFrequently: true});
@@ -2297,11 +2406,12 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
         const side = word === 0 ? -1 : 1;
         const [ringX, ringY] = ringSample(side, ringRandom());
         const feather = 1 + (ringRandom() - .5) * .061;
-        const heartTravel = .97 + .20 * (1 - seed) + word * .035;
+        const heartTravel = .80 + .39 * (1 - seed) + word * .055;
         const heartArrival = 1.88 + word * .53 + withinWord * .60 + (seed - .5) * .10;
         particles.push({
           x: px, y: py, stream, seed, travel, heartTravel, side,
           ringX: ringX * feather, ringY: ringY * feather + (ringRandom() - .5) * .013,
+          ringPhase: Math.atan2(ringY, ringX),
           delay: Math.max(.015, arrival - travel),
           heartDelay: Math.max(heartRingStart + .44, heartArrival - heartTravel),
           color: greetingColors[Number(seed < .24)],
@@ -2420,9 +2530,14 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     }
   }
   function heartRingPoint(dot, age, yaw, limit) {
-    const expand = easeRange(age, heartRingStart, heartRingStart + .46);
-    const scale = 1.015 + (limit - 1.015) * expand;
-    const [x, y] = project(dot.ringX * scale, .51 + dot.ringY * scale, 0, yaw);
+    const elapsed = Math.max(0, age - heartRingStart);
+    const expand = 1 - Math.exp(-elapsed * 5.8);
+    const ripple = Math.sin(dot.ringPhase * 2.0 - elapsed * 8.5) *
+      expand * Math.exp(-elapsed * 2.25);
+    const scale = 1.012 + (limit - 1.012) * expand + .029 * ripple;
+    const drift = .020 * Math.sin(dot.ringPhase * 2.0 + elapsed * 6) * expand * Math.exp(-elapsed * 1.65);
+    const [x, y] = project(dot.ringX * scale - dot.ringY * drift,
+      .51 + dot.ringY * scale + dot.ringX * drift, .029 * ripple, yaw);
     return toViewport(x, y);
   }
   function fillHeartFlightDot(dot, tx, ty, age, layers, trails, reach, yaw, limit, emit) {
@@ -2441,30 +2556,33 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     }
 
     const p = elapsed / dot.heartTravel;
-    const t = 1 - (1 - p) ** 1.38;
+    const t = p + .105 * Math.sin(Math.PI * p) - .029 * Math.sin(tau * p);
     const rest = 1 - t;
     const early = 3 * rest * rest * t, late = 3 * rest * t * t;
-    const flutter = Math.sin((dot.seed * 2.65 + t * 1.36) * tau);
     const sway = Math.sin(Math.PI * p);
     const swell = .96 + .13 * dot.seed;
-    const swing = reach * dot.side * (.24 + .38 * dot.seed);
+    const wind = t * tau * 1.24 + dot.side * .76 + dot.heartDelay * 2.83;
+    const eddy = Math.sin(t * tau * 2.3 + dot.ringPhase * 2 + dot.seed * tau);
+    const swing = reach * dot.side * (.18 + .52 * dot.seed);
     const firstX = clamp(sx + swing, w * .03, w * .97);
-    const nearX = clamp(tx + swing * .42, w * .03, w * .97);
-    const firstY = sy + (ty - sy) * .19 - reach * (dot.side < 0 ? .14 : .037);
-    const nearY = ty - reach * (dot.side < 0 ? .105 : .22);
+    const nearX = clamp(tx - swing * (dot.side < 0 ? .22 : .35), w * .03, w * .97);
+    const firstY = sy + (ty - sy) * (.13 + .14 * dot.seed) - reach * (dot.side < 0 ? .16 : .042);
+    const nearY = ty - reach * (dot.side < 0 ? .072 : .23);
     const px = sx * rest ** 3 + firstX * early + nearX * late +
-      tx * t ** 3 + sway * flutter * reach * .030;
+      tx * t ** 3 + sway * reach * (.071 * Math.sin(wind) + .027 * eddy);
     const py = sy * rest ** 3 + firstY * early + nearY * late +
-      ty * t ** 3 + sway * Math.cos(t * tau * 1.24 + dot.seed * tau) * reach * .027;
+      ty * t ** 3 + sway * reach * (.046 * Math.cos(wind) + .018 * eddy);
     const rimGlow = .83 + .17 * Math.sin(dot.seed * 67 + dot.heartDelay * (3 + dot.seed * 7));
     const alpha = dot.alpha * (rimGlow + (1 - rimGlow) * easeRange(p, 0, .67));
     emit(layers, px, py, dot.size * (1 + .24 * dot.seed * (1 - p) + sway * swell * .41), alpha, dot.color);
-    if (trails && dot.seed > .932 && p > .085 && p < .88) {
+    if (trails && dot.seed > .939 && p > .085 && p < .88) {
       const velocityX = (firstX - sx) * rest * rest + 2 * (nearX - firstX) * rest * t + (tx - nearX) * t * t;
       const velocityY = (firstY - sy) * rest * rest + 2 * (nearY - firstY) * rest * t + (ty - nearY) * t * t;
-      const length = sway * (.075 + dot.seed * .07);
+      const length = sway * (.055 + dot.seed * .051);
+      const bend = sway * reach * .010 * Math.cos(wind);
       trails.moveTo(px - velocityX * length, py - velocityY * length);
-      trails.lineTo(px, py);
+      trails.quadraticCurveTo(px - velocityX * length * .45 + bend,
+        py - velocityY * length * .51, px, py);
     }
   }
   function finaleLength(kind) {
@@ -2485,16 +2603,27 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const nextFinale = mode === "tree" ? "crown" : mode === "heart" ? "heart" : null;
     if (!motion) {
       heartReveal = Number(nextFinale === "heart");
-      heartThump = 0;
+      heartTraceTime = heartReveal * heartTraceDuration;
+      heartTraceOpacity = heartThump = 0;
       finaleKind = nextFinale;
       greetingTime = finaleLength(finaleKind);
       replayGuard = false;
       return;
     }
     if (nextFinale === "heart" && targetHeart > 0) {
-      heartReveal = Math.min(1, heartReveal + dt / heartTraceDuration);
-    } else if (heart < .015) {
-      heartReveal = 0;
+      heartTraceOpacity = Math.min(1, heartTraceOpacity + dt / .13);
+      heartTraceTime = Math.min(heartTraceDuration, heartTraceTime + dt);
+      const clock = heartTraceTime / heartTraceDuration;
+      if (clock < .66) {
+        const trace = clock / .66;
+        heartReveal = .624 * (.28 * trace + .72 * smooth(trace) - .038 * Math.sin(trace * tau));
+      } else {
+        const fill = (clock - .66) / .34;
+        heartReveal = clock >= 1 ? 1 : .624 + .376 * (.18 * fill + .82 * smooth(fill));
+      }
+    } else {
+      heartTraceOpacity = Math.max(0, heartTraceOpacity - dt / .17);
+      if (heart < .015) heartTraceTime = heartReveal = 0;
     }
     heartThump = Math.sign(heartThump) * Math.max(0, Math.abs(heartThump) - dt / .20);
     if (!interactiveFinale) {
@@ -2668,6 +2797,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     ornaments();
     sparkleBranches();
     crown();
+    drawHeartTraces();
     giftOnIce();
     lightFlight();
     burstStars();
@@ -2716,7 +2846,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   byId("heartButton").addEventListener("click", () => setShape(mode === "heart" ? "tree" : "heart"));
   byId("replayButton").addEventListener("click", () => {
     setShape("tree");
-    scatter = heart = heartReveal = heartThump = 0;
+    scatter = heart = heartTraceTime = heartTraceOpacity = heartReveal = heartThump = 0;
     burst = 9;
     meteorTime = Infinity;
     zoom = targetZoom = 1;
