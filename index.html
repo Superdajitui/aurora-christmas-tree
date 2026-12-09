@@ -22,10 +22,9 @@ body{color:var(--ice);font:16px/1.45 "Segoe UI","Microsoft YaHei",system-ui,sans
 #interaction{position:absolute;inset:0;touch-action:none;cursor:grab}
 #interaction:active{cursor:grabbing}
 #interaction[hidden]{display:none}
-.greeting{position:absolute;inset-inline:0;top:var(--greet-y,84%);margin:0;text-align:center;color:#f4faff;font:400 clamp(3.25rem,min(6.15vw,8.2vh),7.2rem)/1.04 Pinyon,"Edwardian Script ITC","Segoe Script",cursive;text-shadow:0 0 30px #f5aad28f,0 2px 12px #100716;white-space:nowrap;opacity:0;transform:translateY(7px);transition:opacity .9s,transform .9s}
-.greeting.is-visible{opacity:1;transform:none}
-.topbar{position:absolute;top:max(1.65rem,env(safe-area-inset-top));left:max(2rem,env(safe-area-inset-left));right:max(2rem,env(safe-area-inset-right));display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;pointer-events:none}
-.brand{display:flex;align-items:center;gap:.65rem;min-height:43px;color:#f1f6fc;text-shadow:0 2px 12px #060b17}
+.greeting{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0;font:400 clamp(3.25rem,min(6.15vw,8.2vh),7.2rem)/1.04 Pinyon,"Edwardian Script ITC","Segoe Script",cursive}
+.topbar{position:absolute;top:max(1.28rem,env(safe-area-inset-top));left:max(2rem,env(safe-area-inset-left));right:max(2rem,env(safe-area-inset-right));z-index:2;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"brand tools camera";align-items:center;gap:.45rem .75rem;pointer-events:none}
+.brand{grid-area:brand;justify-self:start;display:flex;align-items:center;gap:.65rem;min-height:43px;color:#f1f6fc;text-shadow:0 2px 12px #060b17}
 .brand span{font-size:1.55rem;line-height:1;color:#ffe2f2;text-shadow:0 0 14px #eaa8dc}
 .brand h1{font-size:1rem;line-height:1.3;margin:0;font-weight:600;letter-spacing:.16em;white-space:nowrap}
 button{appearance:none;color:inherit;font:inherit;cursor:pointer}
@@ -36,19 +35,35 @@ button{appearance:none;color:inherit;font:inherit;cursor:pointer}
 .camera-icon{width:15px;height:11px;border:1.3px solid currentColor;border-radius:3px;position:relative;margin-right:3px}
 .camera-icon::after{content:"";position:absolute;right:-5px;top:2px;width:4px;height:5px;border:1px solid currentColor;border-left:0;border-radius:0 1px 1px 0}
 .icon{font-size:1.07rem;line-height:1;font-weight:400;color:#f9dcee}
-.camera-ui{display:grid;justify-items:end;gap:.65rem;pointer-events:none;z-index:2}
-.camera-panel{width:min(235px,72vw);overflow:hidden;border:1px solid var(--border);border-radius:15px;background:rgba(8,16,31,.93);box-shadow:0 8px 32px #02071670;pointer-events:auto}
+.camera-ui{grid-area:camera;justify-self:end}
+.camera-panel{position:absolute;top:calc(100% + .55rem);right:0;width:min(235px,72vw);overflow:hidden;border:1px solid var(--border);border-radius:15px;background:rgba(8,16,31,.93);box-shadow:0 8px 32px #02071670;pointer-events:auto}
 .camera-panel p{margin:0;padding:.65rem .85rem;color:#dae6f0;font-size:.875rem}
 .camera-panel .gesture-map{border-top:1px solid #a8c8ec24;color:var(--dim);font-size:.8rem;line-height:1.65}
-.controls{position:absolute;left:50%;bottom:max(1.35rem,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:.45rem;align-items:center;padding:.32rem;border:1px solid #e7b6d32d;border-radius:100px;background:rgba(16,10,23,.71);backdrop-filter:blur(14px);white-space:nowrap}
+.controls{grid-area:tools;justify-self:center;display:flex;flex-wrap:wrap;justify-content:center;gap:.45rem;align-items:center;max-width:100%;padding:.32rem;border:1px solid #e7b6d32d;border-radius:100px;background:rgba(16,10,23,.71);backdrop-filter:blur(14px);white-space:nowrap}
 .controls .control{background:transparent;border-color:transparent}
 .controls .control:hover,.controls .control[aria-pressed="true"]{background:rgba(196,131,176,.16);border-color:#e7aed736}
 .controls .shape{background:rgba(206,151,190,.14);border-color:#f1bee132}
-.interaction-hint{position:absolute;bottom:max(2.15rem,env(safe-area-inset-bottom));left:max(2rem,env(safe-area-inset-left));margin:0;color:#bdd0e0;font-size:.875rem;text-shadow:0 2px 8px #030818;pointer-events:none}
+.interaction-hint{position:absolute;bottom:max(.95rem,calc(env(safe-area-inset-bottom) + .35rem));left:max(2rem,env(safe-area-inset-left));margin:0;color:#bdd0e0;font-size:.875rem;text-shadow:0 2px 8px #030818;pointer-events:none}
 .touch-hint{display:none}
 @media (pointer:coarse){.mouse-hint{display:none}.touch-hint{display:inline}}
-@media (max-width:760px){.topbar{top:max(.85rem,env(safe-area-inset-top));left:1rem;right:1rem}.brand h1{font-size:.875rem}.controls{bottom:max(.7rem,env(safe-area-inset-bottom))}.interaction-hint{left:0;right:0;text-align:center;bottom:max(4.23rem,calc(env(safe-area-inset-bottom) + 3.6rem));font-size:.8rem}.greeting{font-size:clamp(2.9rem,10.8vw,4.9rem)}.camera-panel{width:min(210px,64vw)}}
-@media (max-height:540px) and (min-aspect-ratio:1/1){.topbar{top:.5rem}.control{min-height:36px;padding:.35rem .68rem}.controls{bottom:.35rem}.interaction-hint{bottom:1.04rem}.greeting{font-size:clamp(2rem,8vh,3.75rem)}}
+@media (max-width:760px){
+  .topbar{top:max(.85rem,env(safe-area-inset-top));left:max(1rem,env(safe-area-inset-left));right:max(1rem,env(safe-area-inset-right));grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"brand camera" "tools tools"}
+  .brand h1{font-size:.875rem}
+  .interaction-hint{left:max(1rem,env(safe-area-inset-left));right:max(1rem,env(safe-area-inset-right));text-align:center;font-size:.8rem}
+  .greeting{font-size:clamp(2.9rem,10.8vw,4.9rem)}
+  .camera-panel{width:min(210px,64vw)}
+}
+@media (max-height:540px) and (min-aspect-ratio:1/1){
+  .topbar{top:max(.5rem,env(safe-area-inset-top))}
+  .brand,.control{min-height:36px}
+  .control{padding:.35rem .68rem}
+  .controls{gap:.25rem;padding:.23rem}
+  .interaction-hint{bottom:max(.55rem,calc(env(safe-area-inset-bottom) + .25rem))}
+  .greeting{font-size:clamp(2rem,8vh,3.75rem)}
+}
+@media (min-width:620px) and (max-width:760px) and (max-height:540px) and (min-aspect-ratio:1/1){
+  .topbar{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"brand tools camera"}
+}
 @media (max-width:390px){.controls{gap:.1rem}.controls .control{padding-inline:.55rem;gap:.32rem}.brand{gap:.36rem}}
 @media (max-width:330px){.controls .icon{display:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
@@ -157,10 +172,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <canvas id="detailCanvas"></canvas>
   </div>
   <div class="vignette" aria-hidden="true"></div>
+  <canvas id="greetingCanvas" aria-hidden="true" hidden></canvas>
   <div id="interaction" aria-hidden="true"></div>
   <p class="greeting" id="greeting" lang="en">Merry Christmas</p>
   <header class="topbar">
     <div class="brand"><span aria-hidden="true">✧</span><h1>极光圣诞树</h1></div>
+    <nav class="controls" aria-label="场景控制">
+      <button type="button" class="control shape" id="shapeButton" aria-pressed="false"><span class="icon" aria-hidden="true">✦</span><span id="shapeLabel">散开粒子</span></button>
+      <button type="button" class="control" id="heartButton" aria-pressed="false"><span class="icon" aria-hidden="true">♡</span>爱心</button>
+      <button type="button" class="control" id="replayButton"><span class="icon" aria-hidden="true">↻</span>重播</button>
+      <button type="button" class="control" id="fullscreenButton"><span class="icon" aria-hidden="true">⛶</span><span id="fullscreenLabel">全屏</span></button>
+    </nav>
     <div class="camera-ui">
       <button class="control camera-control" type="button" id="cameraButton" aria-pressed="false" aria-controls="cameraPanel"><span class="camera-icon" aria-hidden="true"></span><span id="cameraLabel">开启手势</span></button>
       <section class="camera-panel" id="cameraPanel" aria-label="右手手势" hidden>
@@ -171,12 +193,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </div>
   </header>
   <p class="interaction-hint"><span class="mouse-hint">拖动旋转 · 滚轮缩放 · 双击放出星光</span><span class="touch-hint">滑动旋转 · 双指缩放 · 双击放出星光</span></p>
-  <nav class="controls" aria-label="场景控制">
-    <button type="button" class="control shape" id="shapeButton" aria-pressed="false"><span class="icon" aria-hidden="true">✦</span><span id="shapeLabel">散开粒子</span></button>
-    <button type="button" class="control" id="heartButton" aria-pressed="false"><span class="icon" aria-hidden="true">♡</span>爱心</button>
-    <button type="button" class="control" id="replayButton"><span class="icon" aria-hidden="true">↻</span>重播</button>
-    <button type="button" class="control" id="fullscreenButton"><span class="icon" aria-hidden="true">⛶</span><span id="fullscreenLabel">全屏</span></button>
-  </nav>
 </main>
 <script>
 "use strict";
@@ -1051,7 +1067,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   const detail = byId("detailCanvas");
   const context = detail.getContext("2d");
   const stage = byId("interaction");
+  const topbar = document.querySelector(".topbar");
   const greeting = byId("greeting");
+  const greetingCanvas = byId("greetingCanvas");
+  const greetingContext = greetingCanvas.getContext("2d");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const tau = Math.PI * 2;
   const clamp = (n, min = 0, max = 1) => Math.min(max, Math.max(min, n));
@@ -1216,6 +1235,20 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   let camera = reduced.matches ? restingCamera : cameraKeyframes[0];
   let cutCamera = null, cutElapsed = 0;
   let cameraYaw = .06, cameraPitch = 0, snowPanX = 0, snowPanY = 0;
+  let viewBank = 0, viewScale = 1, headerFloor = 0;
+  const greetingStart = 6.91, greetingDuration = 2.69;
+  const greetingColors = ["#fff1fc", "#f6badf"];
+  const greetingOpacities = [.22, .43, .60, .77, .94];
+  let greetingTime = reduced.matches ? greetingDuration : -greetingStart;
+  let greetingFontReady = false, greetingRaster, greetingSettled = false;
+  const greetingOrigins = [];
+  const greetingRandom = randomGenerator(16122026);
+  const greetingStreams = Array.from({length:28}, (_, index) => ({
+    branch: branchGlints[8 + (index * 17) % 64],
+    delay: .055 + greetingRandom() * .58,
+    bend: (greetingRandom() - .5) * .65,
+    lift: .075 + greetingRandom() * .145
+  }));
   let opening = reduced.matches ? 1 : 0, groundCloud = 0;
   let mode = "tree";
   let scatter = 0, targetScatter = 0, heart = 0, targetHeart = 0, heartWait = 0;
@@ -1513,6 +1546,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   }
   function updateIntro(dt, motion) {
     if (!motion) { introTime = introEnd; cutCamera = null; }
+    greetingTime = motion ? Math.min(greetingDuration, greetingTime + dt) : greetingDuration;
     introTime = Math.min(introEnd, introTime + dt);
     if (cutCamera) {
       cutElapsed += dt;
@@ -1530,6 +1564,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     cutCamera = camera;
     cutElapsed = 0;
     introTime = introEnd;
+    greetingTime = greetingDuration;
     opening = 1;
     groundCloud = 0;
     schedule();
@@ -1539,8 +1574,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     const vertical = h < 540 && w > h ? .553 : h * 1.12 > w ? .559 : .615;
     const amount = portrait ? .59 : 1;
     const [, lens, drift, lift, yaw, tilt, focusLift, roll] = camera;
-    const baseUnit = Math.min(h * vertical, w * .92);
     const restingBase = h * (portrait && w <= 760 ? .77 : .800);
+    // Leave room above the tree for its floating heart when the controls wrap to a second row.
+    const crownClearance = Math.max(h * .23, (restingBase - headerFloor - 10) / 1.145);
+    const baseUnit = Math.min(h * vertical, w * .92, crownClearance);
     unit = baseUnit * zoom * (1 + (Math.max(1, lens) - 1) * amount);
     center = w * .5 + baseUnit * drift * amount;
     base = restingBase + (h * lift + baseUnit * focusLift) * amount;
@@ -1548,18 +1585,20 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     cameraPitch = tilt * amount;
     snowPanX = center - w * .5;
     snowPanY = base - restingBase;
+    viewBank = 0;
+    viewScale = 1;
     if (cutCamera || introTime < introEnd) {
-      const bank = roll * (portrait ? .54 : 1);
+      viewBank = roll * (portrait ? .54 : 1);
       const aspect = Math.max(w / h, h / w);
-      const skyBank = bank * .44;
+      const skyBank = viewBank * .44;
       const parallaxZoom = ((Math.max(1, lens) - 1) * .19 + Math.abs(yaw) * .040) * amount;
       const skyOverscan = Math.abs(skyBank) * aspect;
-      const foregroundScale = Math.cos(bank) + Math.abs(Math.sin(bank)) * aspect;
+      viewScale = Math.cos(viewBank) + Math.abs(Math.sin(viewBank)) * aspect;
       const xBound = w * parallaxZoom * .44;
       const yBound = h * parallaxZoom * .44;
       const skyX = clamp(snowPanX * .31 - yaw * w * .037, -xBound, xBound);
       const skyY = clamp(snowPanY * .29, -yBound, yBound);
-      foreground.style.transform = "rotate(" + bank + "rad) scale(" + foregroundScale + ")";
+      foreground.style.transform = "rotate(" + viewBank + "rad) scale(" + viewScale + ")";
       sky.style.transform = "translate3d(" + skyX + "px, " + skyY + "px, 0) rotate(" + skyBank +
         "rad) scale(" + (1 + parallaxZoom + skyOverscan) + ")";
     } else if (foreground.style.transform) {
@@ -1567,20 +1606,18 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
       sky.style.transform = "";
     }
   }
-  function positionGreeting() {
-    const greetTop = h < 540 && w > h ? .814 : w <= 760 && h > w ? .798 : .842;
-    document.documentElement.style.setProperty("--greet-y", greetTop * 100 + "%");
-  }
   function resize() {
     w = stage.clientWidth || innerWidth;
     h = stage.clientHeight || innerHeight;
+    headerFloor = topbar.getBoundingClientRect().bottom;
     dpr = Math.min(devicePixelRatio || 1, 1.55, Math.sqrt(4100000 / (w * h)));
     for (const canvas of [tree, detail]) {
       canvas.width = Math.max(1, Math.round(w * dpr));
       canvas.height = Math.max(1, Math.round(h * dpr));
     }
     geometry();
-    positionGreeting();
+    greetingRaster = null;
+    greetingOrigins.length = 0;
     drawWinterBackground(sky);
     sizeDirty = false;
   }
@@ -1983,6 +2020,162 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     context.globalAlpha = 1;
   }
 
+  function buildGreetingRaster() {
+    const mask = document.createElement("canvas");
+    const ink = mask.getContext("2d", {willReadFrequently: true});
+    const {fontFamily, fontSize, fontWeight} = getComputedStyle(greeting);
+    const phrase = greeting.textContent;
+    let size = parseFloat(fontSize);
+    ink.font = fontWeight + " " + size + "px " + fontFamily;
+    const initial = ink.measureText(phrase);
+    const initialWidth = initial.actualBoundingBoxLeft + initial.actualBoundingBoxRight;
+    size *= Math.min(1, w * .89 / initialWidth);
+    const font = fontWeight + " " + size + "px " + fontFamily;
+    ink.font = font;
+    const bounds = ink.measureText(phrase);
+    const scale = 2, padding = 12;
+    const inkWidth = bounds.actualBoundingBoxLeft + bounds.actualBoundingBoxRight;
+    const inkHeight = bounds.actualBoundingBoxAscent + bounds.actualBoundingBoxDescent;
+    const width = Math.ceil(inkWidth + padding * 2), height = Math.ceil(inkHeight + padding * 2);
+    mask.width = width * scale;
+    mask.height = height * scale;
+    ink.scale(scale, scale);
+    ink.font = font;
+    ink.fillText(phrase, padding + bounds.actualBoundingBoxLeft, padding + bounds.actualBoundingBoxAscent);
+    const {data} = ink.getImageData(0, 0, mask.width, mask.height);
+    const particles = [];
+    const random = randomGenerator(18122026);
+    const step = clamp(Math.round(size * .067), 2, 4);
+    // Find each covered cell's ink centroid so fine entry strokes and flourishes still read at phone sizes.
+    for (let y = 0; y < mask.height; y += step) {
+      for (let x = 0; x < mask.width; x += step) {
+        let weight = 0, weightedX = 0, weightedY = 0;
+        for (let row = y; row < Math.min(y + step, mask.height); row++) {
+          for (let col = x; col < Math.min(x + step, mask.width); col++) {
+            const alpha = data[(row * mask.width + col) * 4 + 3];
+            weight += alpha;
+            weightedX += (col + .5) * alpha;
+            weightedY += (row + .5) * alpha;
+          }
+        }
+        if (weight < 90) continue;
+        const px = weightedX / weight / scale;
+        const py = weightedY / weight / scale;
+        const stream = Math.floor(random() * greetingStreams.length);
+        const seed = random(), strength = Math.sqrt(weight / (255 * step * step));
+        particles.push({
+          x: px, y: py, stream,
+          delay: greetingStreams[stream].delay + .24 * random() + .14 * (px / width),
+          travel: .91 + .60 * random(),
+          seed, strength,
+          size: step / scale * (.49 + strength * .32 + seed * .25)
+        });
+      }
+    }
+
+    const stamp = document.createElement("canvas");
+    stamp.width = mask.width;
+    stamp.height = mask.height;
+    const print = stamp.getContext("2d");
+    print.scale(scale, scale);
+    for (const dot of particles) {
+      print.fillStyle = greetingColors[Number(dot.seed < .24)];
+      print.globalAlpha = .55 + dot.strength * .42;
+      print.fillRect(dot.x - dot.size * .5, dot.y - dot.size * .5, dot.size, dot.size);
+    }
+    const top = h < 540 && w > h ? .809 : w <= 760 && h > w ? .795 : .832;
+    greetingCanvas.width = Math.max(1, Math.round(w * dpr));
+    greetingCanvas.height = Math.max(1, Math.round(h * dpr));
+    greetingSettled = false;
+    return {particles, stamp, width, height, x:(w - width) * .5, y:Math.min(h * top, h - inkHeight - 25) - padding};
+  }
+  function greetingOrigin(branch) {
+    const [x, y] = project(...branch);
+    const dx = x - w * .5, dy = y - h * .5;
+    const cosine = Math.cos(viewBank), sine = Math.sin(viewBank);
+    return [w * .5 + viewScale * (dx * cosine - dy * sine), h * .5 + viewScale * (dx * sine + dy * cosine)];
+  }
+  function drawGreeting() {
+    const visible = greetingFontReady && greetingTime >= 0 &&
+      ((mode === "tree" && scatter < .57) || (mode === "heart" && heart > .97));
+    greetingCanvas.hidden = !visible;
+    if (!visible) {
+      greeting.classList.remove("is-visible");
+      return;
+    }
+    greetingRaster ??= buildGreetingRaster();
+    const settled = greetingTime >= greetingDuration;
+    greeting.classList.toggle("is-visible", settled);
+    if (settled && greetingSettled) return;
+    const {particles, stamp, width, height, x, y} = greetingRaster;
+    const render = greetingContext;
+    render.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render.clearRect(0, 0, w, h);
+    if (settled) {
+      render.shadowColor = "rgba(247,143,209,.68)";
+      render.shadowBlur = 10 * dpr;
+      render.drawImage(stamp, x, y, width, height);
+      render.shadowBlur = 0;
+      greetingSettled = true;
+      return;
+    }
+
+    const reach = Math.min(unit, w * .84);
+    const trails = new Path2D();
+    const layers = greetingColors.map(() => greetingOpacities.map(() => new Path2D()));
+    for (const [index, stream] of greetingStreams.entries()) {
+      if (greetingTime >= stream.delay && !greetingOrigins[index]) {
+        greetingOrigins[index] = greetingOrigin(stream.branch);
+      }
+    }
+    for (const dot of particles) {
+      const age = greetingTime - dot.delay;
+      if (age <= 0) continue;
+      const tx = x + dot.x, ty = y + dot.y;
+      const [sx, sy] = greetingOrigins[dot.stream];
+      const stream = greetingStreams[dot.stream];
+      const progress = clamp(age / dot.travel);
+      const t = 1 - (1 - progress) ** 1.43;
+      const inverse = 1 - t;
+      const early = 3 * inverse * inverse * t, late = 3 * inverse * t * t;
+      const curl = 4 * progress * (1 - progress);
+      const side = sx < w * .5 ? -1 : 1;
+      const spread = reach * (side * (.44 + Math.abs(stream.bend) * .79) + (dot.seed - .5) * .28);
+      const firstBend = clamp(sx + spread, w * .03, w * .97);
+      const secondBend = clamp(tx + spread * .41, w * .03, w * .97);
+      const lift = reach * (stream.lift + dot.seed * .12);
+      const flutter = Math.sin(t * tau * 1.36 + dot.seed * tau);
+      const px = sx * inverse ** 3 + firstBend * early + secondBend * late +
+        tx * t ** 3 + curl * flutter * reach * .023;
+      const py = sy * inverse ** 3 + (sy - lift) * early + (ty - lift * .74) * late +
+        ty * t ** 3 + curl * Math.cos(t * tau + dot.seed * tau) * reach * .019;
+      const radius = dot.size * (1 + curl * .45);
+      const opacity = (.55 + dot.strength * .42) * smooth(clamp(progress * 8));
+      const layer = layers[Number(dot.seed < .24)][Math.min(4, Math.floor(opacity * 5))];
+      if (opacity > .08) layer.rect(px - radius * .5, py - radius * .5, radius, radius);
+      if (dot.seed > .954 && progress > .08 && progress < .83) {
+        const velocityX = (firstBend - sx) * inverse * inverse +
+          2 * (secondBend - firstBend) * inverse * t + (tx - secondBend) * t * t;
+        const velocityY = -lift * inverse * inverse +
+          2 * (ty - sy + lift * .26) * inverse * t + lift * .74 * t * t;
+        trails.moveTo(px - velocityX * curl * .12, py - velocityY * curl * .12);
+        trails.lineTo(px, py);
+      }
+    }
+    for (const [color, paths] of layers.entries()) {
+      render.fillStyle = greetingColors[color];
+      for (const [level, path] of paths.entries()) {
+        render.globalAlpha = greetingOpacities[level];
+        render.fill(path);
+      }
+    }
+    render.strokeStyle = "#ffcfee";
+    render.globalAlpha = .48;
+    render.lineWidth = 1;
+    render.stroke(trails);
+    render.globalAlpha = 1;
+  }
+
   function animate(now) {
     frame = 0;
     if (document.hidden) return;
@@ -2027,8 +2220,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     lightFlight();
     burstStars();
     fallingSnow();
-    const hasGreeting = introTime >= 6.93 && ((mode === "tree" && scatter < .57) || (mode === "heart" && heart > .97));
-    if (greeting.classList.contains("is-visible") !== hasGreeting) greeting.classList.toggle("is-visible", hasGreeting);
+    drawGreeting();
     const moving = motion || Math.abs(angle - targetAngle) > .001 ||
       Math.abs(scatter - targetScatter) > .001 || Math.abs(heart - targetHeart) > .001 || heartWait > 0 ||
       Math.abs(zoom - targetZoom) > .001 || opening < 1 || burst < 1.55 || meteorTime < meteorDuration;
@@ -2071,6 +2263,9 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     angle = targetAngle = .06;
     time = 0;
     introTime = reduced.matches ? introEnd : 0;
+    greetingTime = reduced.matches ? greetingDuration : -greetingStart;
+    greetingOrigins.length = 0;
+    greetingSettled = false;
     cutCamera = null;
     schedule();
   });
@@ -2206,6 +2401,11 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     schedule();
   });
   reduced.addEventListener("change", schedule);
+  const markGreetingFontReady = () => {
+    greetingFontReady = true;
+    schedule();
+  };
+  document.fonts.load("400 20px Pinyon", greeting.textContent).then(markGreetingFontReady, markGreetingFontReady);
   schedule();
 })();
 </script>
