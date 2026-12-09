@@ -2496,7 +2496,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     } else if (heart < .015) {
       heartReveal = 0;
     }
-    heartThump = Math.max(0, heartThump - dt / .20);
+    heartThump = Math.sign(heartThump) * Math.max(0, Math.abs(heartThump) - dt / .20);
     if (!interactiveFinale) {
       greetingTime = Math.min(greetingDuration, greetingTime + dt);
       if (greetingTime >= greetingDuration) replayGuard = false;
@@ -2512,8 +2512,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
     }
     if (finaleKind) greetingTime = Math.min(finaleLength(finaleKind), greetingTime + dt);
     if (finaleKind === "heart") {
-      heartThump = easeRange(greetingTime, .085, heartRingStart) *
+      const beat = easeRange(greetingTime, .085, heartRingStart) *
         (1 - easeRange(greetingTime, heartRingStart, heartRingStart + .30));
+      const rebound = .48 * easeRange(greetingTime, .38, .54) * (1 - easeRange(greetingTime, .58, .81));
+      heartThump = beat - rebound;
     }
   }
   function visitFinaleDots(output, emit, showText, showParcels, scriptTrails, parcelTrails) {
