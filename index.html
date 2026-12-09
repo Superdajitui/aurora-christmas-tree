@@ -1650,22 +1650,41 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   }
 
   function groundDecorations(floor) {
-    const next = randomGenerator(9122026);
-    const trunk = [];
-    const bark = ["#986e72", "#b38a83", "#d4aba0"];
-    for (let row = 0; row < 13; row++) {
-      const progress = row / 12;
-      for (let i = 0; i < 20; i++) {
-        const theta = (i + (row % 2) * .5 + (next() - .5) * .35) / 20 * tau;
-        const light = (.5 + .5 * Math.cos(theta - .94)) * .79 + next() * .21;
-        const radius = .041 - progress * .013 + .002 * Math.cos(theta * 5 + progress * 2.5);
+    const trunkRandom = randomGenerator(9122026);
+    // Keep the gift points stable when the trunk geometry changes.
+    const next = randomGenerator(4183423930);
+    const trunkColors = ["#cd8ab0", "#efb9d4", "#fff0f8"];
+    const trunk = Array.from({length:420}, () => {
+      const rise = trunkRandom() ** 1.12;
+      const glint = trunkRandom();
+      const theta = trunkRandom() * tau + rise * (1.10 + glint * .65);
+      const spread = .025 + .017 * (1 - rise) ** 3 + .008 * rise ** 3;
+      const radius = spread * (.53 + .52 * trunkRandom() ** .56);
+      const light = .58 * glint + .42 * (.5 + .5 * Math.sin(theta + .62));
+      const fade = (.36 + .64 * easeRange(rise, 0, .19)) * (1 - .52 * easeRange(rise, .49, 1));
+      return {
+        x: Math.cos(theta) * radius + .006 * Math.sin(rise * Math.PI),
+        y: floor + .135 * rise + (trunkRandom() - .5) * .009,
+        z: Math.sin(theta) * radius * .83,
+        color: trunkColors[Math.floor(light * trunkColors.length)],
+        size: .47 + glint * 1.20,
+        alpha: (.33 + .57 * light) * fade
+      };
+    });
+
+    for (let root = 0; root < 5; root++) {
+      const angle = root / 5 * tau + .26;
+      for (let i = 0; i < 11; i++) {
+        const reach = (i + trunkRandom()) / 11;
+        const radius = .020 + .047 * reach;
+        const curl = angle + reach * .31 + (trunkRandom() - .5) * .23;
         trunk.push({
-          x: Math.cos(theta) * radius + .008 * progress ** 1.7,
-          y: floor + .155 * progress + (next() - .5) * .007,
-          z: Math.sin(theta) * radius * .84,
-          color: bark[Math.floor(light * bark.length)],
-          size: .50 + next() * 1.06,
-          alpha: .20 + light * .50
+          x: Math.cos(curl) * radius,
+          y: floor + .014 * (1 - reach) ** 2 + (trunkRandom() - .5) * .005,
+          z: Math.sin(curl) * radius,
+          color: trunkColors[Math.floor(trunkRandom() * trunkColors.length)],
+          size: .46 + .78 * trunkRandom(),
+          alpha: .52 * (1 - reach * .79)
         });
       }
     }
@@ -2258,33 +2277,6 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1}) {
   function drawTrunk() {
     const opacity = easeRange(introTime, 3.42, 5.15) * (1 - smooth(clamp(scatter * 1.22))) * (1 - heart);
     if (opacity < .02) return;
-    const [tipX, tipY] = project(.004, .062, .018);
-    const [rootX, rootY] = project(0, decorationsFloor, .018);
-    const width = unit * .038;
-    const bark = new Path2D();
-    bark.moveTo(tipX - width * .73, tipY);
-    bark.quadraticCurveTo(rootX - width * .61, rootY - width * .9, rootX - width, rootY - width * .19);
-    bark.quadraticCurveTo(rootX, rootY + width * .44, rootX + width, rootY - width * .19);
-    bark.quadraticCurveTo(tipX + width * .68, rootY - width * 1.15, tipX + width * .76, tipY);
-    bark.closePath();
-    context.save();
-    context.clip(bark);
-    const light = context.createLinearGradient(0, tipY, 0, rootY);
-    light.addColorStop(0, "rgba(124,69,85,0)");
-    light.addColorStop(.36, "rgba(125,78,80,.84)");
-    light.addColorStop(.80, "rgba(162,107,96,.81)");
-    light.addColorStop(1, "rgba(148,98,96,.57)");
-    context.fillStyle = light;
-    context.globalAlpha = opacity;
-    context.fill(bark);
-    const shade = context.createLinearGradient(rootX - width, 0, rootX + width, 0);
-    shade.addColorStop(0, "rgba(43,25,39,.57)");
-    shade.addColorStop(.51, "rgba(43,25,39,0)");
-    shade.addColorStop(1, "rgba(251,178,162,.23)");
-    context.fillStyle = shade;
-    context.fill(bark);
-    context.restore();
-
     const layers = new Map();
     const scale = clamp(Math.sqrt(unit / 420), .74, 1.45);
     for (const dot of trunk) {
