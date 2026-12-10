@@ -2226,18 +2226,32 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
   }
   const giftFirstHit = .68;
   // The same gravitational acceleration determines both rebound durations.
-  const [giftFirstHop, giftSecondHop] = [.44, .16].map(height => ({
+  const [giftFirstHop, giftSecondHop] = [.66, .265].map(height => ({
     height, duration: 2 * giftFirstHit * Math.sqrt(height)
   }));
   const giftSecondHit = giftFirstHit + giftFirstHop.duration;
   const giftThirdHit = giftSecondHit + giftSecondHop.duration;
   const giftDropDuration = giftThirdHit + .148;
+  const giftAirDrag = .46;
+  const giftFirstSpeed = .74, giftSecondSpeed = .64;
+  const giftContactLosses = [
+    [giftFirstHit, (1 - giftFirstSpeed) * Math.exp(-giftAirDrag * giftFirstHit)],
+    [giftSecondHit, giftFirstSpeed * (1 - giftSecondSpeed) * Math.exp(-giftAirDrag * giftSecondHit)]
+  ];
+  function giftRetreatDistance(seconds) {
+    // A click gives the box its initial push. Drag and the two contacts each remove momentum.
+    const drift = age => -Math.expm1(-giftAirDrag * Math.max(0, age));
+    let distance = drift(seconds);
+    for (const [contact, lostSpeed] of giftContactLosses) {
+      distance -= lostSpeed * drift(seconds - contact);
+    }
+    return distance;
+  }
+  const giftFullRetreat = giftRetreatDistance(giftThirdHit);
   function giftDropPose(seconds) {
     const time = clamp(seconds, 0, giftDropDuration);
     const drop = clamp(time / giftFirstHit);
-    const travel = clamp(time / giftThirdHit);
-    // Receding continues through both hops and eases to a stop on the last contact.
-    const depth = smooth(travel) + 2.85 * travel ** 2 * (1 - travel) ** 3;
+    const depth = giftRetreatDistance(Math.min(time, giftThirdHit)) / giftFullRetreat;
     let altitude = 0;
     let tilt = 0;
     let bounce = 3;
