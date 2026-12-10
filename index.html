@@ -2236,13 +2236,14 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     }
     context.restore();
   }
-  const giftGravity = 9.81, giftDropHeight = 2.3;
+  const giftVerticalPace = 1.28;
+  const giftGravity = 9.81, giftDropHeight = 2.3 / giftVerticalPace ** 2;
   // Each rebound loses vertical energy and uses the same gravity as the initial fall.
   const [giftFirstHop, giftSecondHop] = [[.66, .038], [.265, .029]].map(([height, contact]) => {
     const velocity = Math.sqrt(2 * giftGravity * giftDropHeight * height);
     return {velocity, contact, duration: 2 * velocity / giftGravity};
   });
-  const giftAirDrag = .46, giftRetreatDelay = .115, giftRetreatRamp = 6.9;
+  const giftAirDrag = .46 * giftVerticalPace, giftRetreatDelay = .115, giftRetreatRamp = 6.9 * giftVerticalPace;
   const giftFirstSpeed = .74, giftSecondSpeed = .64;
   function giftUnbrakedRetreat(seconds) {
     const age = Math.max(0, seconds - giftRetreatDelay);
