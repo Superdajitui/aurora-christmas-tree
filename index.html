@@ -2232,18 +2232,24 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
   const giftSecondHit = giftFirstHit + giftFirstHop.duration;
   const giftThirdHit = giftSecondHit + giftSecondHop.duration;
   const giftDropDuration = giftThirdHit + .148;
-  const giftAirDrag = .46;
+  const giftAirDrag = .46, giftRetreatDelay = .085, giftRetreatRamp = 6.9;
   const giftFirstSpeed = .74, giftSecondSpeed = .64;
+  function giftUnbrakedRetreat(seconds) {
+    const age = Math.max(0, seconds - giftRetreatDelay);
+    const acceleration = giftAirDrag + giftRetreatRamp;
+    // Integrate a gradual receding speed from rest after the initial vertical release.
+    return -Math.expm1(-giftAirDrag * age) / giftAirDrag +
+      Math.expm1(-acceleration * age) / acceleration;
+  }
   const giftContactLosses = [
-    [giftFirstHit, (1 - giftFirstSpeed) * Math.exp(-giftAirDrag * giftFirstHit)],
-    [giftSecondHit, giftFirstSpeed * (1 - giftSecondSpeed) * Math.exp(-giftAirDrag * giftSecondHit)]
+    [giftUnbrakedRetreat(giftFirstHit), 1 - giftFirstSpeed],
+    [giftUnbrakedRetreat(giftSecondHit), giftFirstSpeed * (1 - giftSecondSpeed)]
   ];
   function giftRetreatDistance(seconds) {
-    // A click gives the box its initial push. Drag and the two contacts each remove momentum.
-    const drift = age => -Math.expm1(-giftAirDrag * Math.max(0, age));
-    let distance = drift(seconds);
-    for (const [contact, lostSpeed] of giftContactLosses) {
-      distance -= lostSpeed * drift(seconds - contact);
+    const freeDistance = giftUnbrakedRetreat(seconds);
+    let distance = freeDistance;
+    for (const [contactDistance, speedLoss] of giftContactLosses) {
+      distance -= speedLoss * Math.max(0, freeDistance - contactDistance);
     }
     return distance;
   }
