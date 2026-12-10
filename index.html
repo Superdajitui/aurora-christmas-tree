@@ -1287,7 +1287,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     [introEnd, 1, 0, 0, 0, 0, 0, 0]
   ];
   const restingCamera = cameraKeyframes.at(-1);
-  let introTime = 0, giftEntry = "waiting", giftDropTime = 0;
+  let introTime = 0, giftEntry = "waiting", giftDropTime = 0, giftDropMotion;
   let camera = cameraKeyframes[0];
   let cutCamera = null, cutElapsed = 0;
   let cameraYaw = .06, cameraPitch = 0, snowPanX = 0, snowPanY = 0;
@@ -1758,6 +1758,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
   }
   function startGiftDrop() {
     giftDropTime = 0;
+    giftDropMotion = null;
     setGiftEntry("drop");
     replayGuard = !reduced.matches;
     schedule();
@@ -1827,6 +1828,17 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     }
     geometry();
     giftStart.style.setProperty("--gift-hit", entranceGiftSize() + "px");
+    if (giftEntry === "drop" && giftDropMotion) {
+      const previous = giftDropMotion;
+      giftDropMotion = planGiftDrop();
+      if (giftDropTime >= previous.firstHit) giftDropTime += giftDropMotion.firstHit - previous.firstHit;
+      else if (giftDropTime <= previous.apex && previous.apex > 0) {
+        giftDropTime *= giftDropMotion.apex / previous.apex;
+      } else {
+        const descent = (giftDropTime - previous.apex) / (previous.firstHit - previous.apex);
+        giftDropTime = giftDropMotion.apex + descent * (giftDropMotion.firstHit - giftDropMotion.apex);
+      }
+    }
     greetingRaster = null;
     greetingPaint = "";
     greetingOrigins.length = 0;
@@ -2225,17 +2237,11 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     context.restore();
   }
   const giftGravity = 9.81, giftDropHeight = 2.3;
-  const giftFirstHit = Math.sqrt(2 * giftDropHeight / giftGravity);
   // Each rebound loses vertical energy and uses the same gravity as the initial fall.
   const [giftFirstHop, giftSecondHop] = [[.66, .038], [.265, .029]].map(([height, contact]) => {
     const velocity = Math.sqrt(2 * giftGravity * giftDropHeight * height);
     return {velocity, contact, duration: 2 * velocity / giftGravity};
   });
-  const giftFirstLaunch = giftFirstHit + giftFirstHop.contact;
-  const giftSecondHit = giftFirstLaunch + giftFirstHop.duration;
-  const giftSecondLaunch = giftSecondHit + giftSecondHop.contact;
-  const giftThirdHit = giftSecondLaunch + giftSecondHop.duration;
-  const giftDropDuration = giftThirdHit + .148;
   const giftAirDrag = .46, giftRetreatDelay = .115, giftRetreatRamp = 6.9;
   const giftFirstSpeed = .74, giftSecondSpeed = .64;
   function giftUnbrakedRetreat(seconds) {
@@ -2245,48 +2251,61 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     return -Math.expm1(-giftAirDrag * age) / giftAirDrag +
       Math.expm1(-acceleration * age) / acceleration;
   }
-  const giftContactLosses = [
-    [giftUnbrakedRetreat(giftFirstHit), 1 - giftFirstSpeed],
-    [giftUnbrakedRetreat(giftSecondHit), giftFirstSpeed * (1 - giftSecondSpeed)]
-  ];
-  function giftRetreatDistance(seconds) {
+  function giftRetreatDistance(seconds, contactLosses) {
     const freeDistance = giftUnbrakedRetreat(seconds);
     let distance = freeDistance;
-    for (const [contactDistance, speedLoss] of giftContactLosses) {
+    for (const [contactDistance, speedLoss] of contactLosses) {
       distance -= speedLoss * Math.max(0, freeDistance - contactDistance);
     }
     return distance;
   }
-  const giftFullRetreat = giftRetreatDistance(giftThirdHit);
-  function giftDropPose(seconds) {
-    const time = clamp(seconds, 0, giftDropDuration);
-    const drop = clamp(time / giftFirstHit);
-    const depth = giftRetreatDistance(Math.min(time, giftThirdHit)) / giftFullRetreat;
+  function createGiftDrop(tossHeight) {
+    const launchSpeed = Math.sqrt(2 * giftGravity * tossHeight);
+    const apex = launchSpeed / giftGravity;
+    const firstHit = apex + Math.sqrt(2 * (giftDropHeight + tossHeight) / giftGravity);
+    const firstLaunch = firstHit + giftFirstHop.contact;
+    const secondHit = firstLaunch + giftFirstHop.duration;
+    const secondLaunch = secondHit + giftSecondHop.contact;
+    const thirdHit = secondLaunch + giftSecondHop.duration;
+    const contactLosses = [
+      [giftUnbrakedRetreat(firstHit), 1 - giftFirstSpeed],
+      [giftUnbrakedRetreat(secondHit), giftFirstSpeed * (1 - giftSecondSpeed)]
+    ];
+    const fullRetreat = giftRetreatDistance(thirdHit, contactLosses);
+    return {launchSpeed, apex, firstHit, firstLaunch, secondHit, secondLaunch, thirdHit,
+      duration:thirdHit + .148, contactLosses, fullRetreat};
+  }
+  const waitingGift = {depth:0, altitude:1, tilt:-.104, squash:0, impact:0, bounce:0};
+  function giftDropPose(seconds, motion) {
+    const {launchSpeed, firstHit, firstLaunch, secondHit, secondLaunch, thirdHit, duration, contactLosses, fullRetreat} = motion;
+    const time = clamp(seconds, 0, duration);
+    const drop = clamp(time / firstHit);
+    const depth = giftRetreatDistance(Math.min(time, thirdHit), contactLosses) / fullRetreat;
     let height = 0;
     let tilt = 0;
     let bounce = 3;
-    if (time < giftFirstHit) {
+    if (time < firstHit) {
       bounce = 0;
-      height = giftDropHeight - .5 * giftGravity * time ** 2;
+      height = giftDropHeight + launchSpeed * time - .5 * giftGravity * time ** 2;
       tilt = -.104 + .207 * smooth(drop) + .042 * (4 * drop * (1 - drop)) ** 2;
-    } else if (time < giftThirdHit) {
-      const first = time < giftSecondHit;
+    } else if (time < thirdHit) {
+      const first = time < secondHit;
       const hop = first ? giftFirstHop : giftSecondHop;
       bounce = first ? 1 : 2;
-      const flight = Math.max(0, time - (first ? giftFirstLaunch : giftSecondLaunch));
+      const flight = Math.max(0, time - (first ? firstLaunch : secondLaunch));
       height = hop.velocity * flight - .5 * giftGravity * flight ** 2;
       const progress = clamp(flight / hop.duration);
       const arc = 4 * progress * (1 - progress);
       const turn = smooth(progress);
       tilt = first ? .103 - .157 * turn - .046 * arc * arc : -.054 + .078 * turn + .024 * arc * arc;
     } else {
-      tilt = .024 * (1 - easeRange(time, giftThirdHit, giftDropDuration));
+      tilt = .024 * (1 - easeRange(time, thirdHit, duration));
     }
 
     let squash = 0;
     let impact = 0;
-    const contacts = [[giftFirstHit, giftFirstHop.contact, .22, 1],
-      [giftSecondHit, giftSecondHop.contact, .145, .64], [giftThirdHit, .030, .075, .34]];
+    const contacts = [[firstHit, giftFirstHop.contact, .22, 1],
+      [secondHit, giftSecondHop.contact, .145, .64], [thirdHit, .030, .075, .34]];
     for (const [hit, hold, compression, strength] of contacts) {
       const age = time - hit;
       const press = hold * .46;
@@ -2295,7 +2314,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
       squash += compression * (compress - stretch * .29);
       impact += strength * easeRange(age, 0, .018) * (1 - easeRange(age, .018, .111));
     }
-    const altitude = clamp(height / giftDropHeight);
+    const altitude = Math.max(0, height / giftDropHeight);
     return {depth, altitude, tilt, squash, impact, bounce};
   }
 
@@ -2305,34 +2324,84 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     return {x, y, size:clamp(unit * .143, 26, closeUpLimit)};
   }
   function entranceGiftSize() {
-    return clamp(Math.min(w * (h > w ? .59 : .42), h * .40), 56, 390);
+    const comfortableSize = clamp(Math.min(w * (h > w ? .59 : .42), h * .40), 56, 390);
+    return Math.min(comfortableSize, Math.max(32, (h * .5 - headerFloor - 10) * 1.24));
   }
-  function drawEntranceGift() {
+  function entranceGiftProjection() {
     const target = giftOnIcePose();
-    const pose = giftDropPose(giftDropTime);
     const nearSize = Math.max(target.size, entranceGiftSize() / viewScale);
+    const targetCenterY = target.y - target.size * .5;
+    const [, landingScreenY] = toViewport(target.x, targetCenterY);
+    return {target, nearSize, targetCenterY, landingScreenY};
+  }
+  function entranceGiftFrame(projection, pose) {
+    const {target, nearSize, targetCenterY, landingScreenY} = projection;
     const zoomRatio = nearSize / target.size;
     const perspective = 1 / (1 + (zoomRatio - 1) * pose.depth);
     const size = nearSize * perspective;
     const floorScale = size / target.size;
     const horizontal = pose.depth * (.48 + .52 * floorScale);
-    const centeredTilt = pose.bounce === 0 ? Math.sin(pose.tilt) * size * .5 * smooth(pose.altitude) : 0;
+    const centeredTilt = pose.bounce === 0 ? Math.sin(pose.tilt) * size * .5 * smooth(clamp(pose.altitude)) : 0;
     const x = w * .5 + (target.x - w * .5) * horizontal - centeredTilt;
-    // Keep a fixed vertical projection for gravity so receding cannot cancel the visible acceleration.
-    const targetCenterY = target.y - target.size * .5;
-    const [, landingScreenY] = toViewport(target.x, targetCenterY);
     const centerOffset = size * .5;
     const bodyCenterX = x + Math.sin(pose.tilt) * centerOffset;
     const groundY = targetCenterY + (target.x - bodyCenterX) * Math.tan(viewBank) +
       Math.cos(pose.tilt) * centerOffset;
     const air = (landingScreenY - h * .5) / (viewScale * Math.cos(viewBank));
-    const y = groundY - air * pose.altitude;
+    return {x, y:groundY - air * pose.altitude, size, groundY};
+  }
+  function planGiftDrop() {
+    const projection = entranceGiftProjection();
+    const clearance = topbar.getBoundingClientRect().bottom + clamp(h * .018, 9, 15);
+    const cameraBounds = cameraPanel.hidden ? null : cameraPanel.getBoundingClientRect();
+    const protectCameraPanel = cameraBounds &&
+      cameraBounds.bottom + 8 < h * .5 - projection.nearSize * viewScale * .51;
+
+    function fits(motion) {
+      for (let i = 0; i <= 48; i++) {
+        const seconds = i === 48 ? motion.apex : motion.firstHit * i / 48;
+        const pose = giftDropPose(seconds, motion);
+        const frame = entranceGiftFrame(projection, pose);
+        const [x, y] = toViewport(frame.x, frame.y);
+        const size = frame.size * viewScale;
+        const tilt = pose.tilt + viewBank;
+        // Include the ribbon's highest curve and its stroke width in the clearance.
+        const top = y - size * (1.035 * Math.cos(tilt) + .294 * Math.abs(Math.sin(tilt)));
+        let safeTop = clearance;
+        if (protectCameraPanel && x + size * .57 > cameraBounds.left && x - size * .57 < cameraBounds.right) {
+          safeTop = Math.max(safeTop, cameraBounds.bottom + 8);
+        }
+        if (top < safeTop) return false;
+      }
+      return true;
+    }
+
+    // The silhouette varies with depth, so check the whole arc around the apex.
+    let best = createGiftDrop(0);
+    let low = 0, high = giftDropHeight * Math.max(0, h * .5 - clearance) /
+      Math.max(1, projection.landingScreenY - h * .5);
+    for (let i = 0; i < 13; i++) {
+      const height = (low + high) * .5;
+      const motion = createGiftDrop(height);
+      if (fits(motion)) {
+        best = motion;
+        low = height;
+      } else {
+        high = height;
+      }
+    }
+    return best;
+  }
+  function drawEntranceGift() {
+    const pose = giftEntry === "drop" ? giftDropPose(giftDropTime, giftDropMotion) : waitingGift;
+    const {x, y, size, groundY} = entranceGiftFrame(entranceGiftProjection(), pose);
+    const shadowHeight = clamp(pose.altitude);
 
     context.save();
     context.translate(x, groundY + size * .015);
-    context.scale(size * (.93 + pose.altitude * .26), size * (.127 + pose.altitude * .036));
+    context.scale(size * (.93 + shadowHeight * .26), size * (.127 + shadowHeight * .036));
     const shade = context.createRadialGradient(0, 0, 0, 0, 0, 1);
-    shade.addColorStop(0, "rgba(0,0,0," + (.50 - pose.altitude * .33) + ")");
+    shade.addColorStop(0, "rgba(0,0,0," + (.50 - shadowHeight * .33) + ")");
     shade.addColorStop(1, "rgba(20,5,15,0)");
     context.fillStyle = shade;
     context.fillRect(-1, -1, 2, 2);
@@ -3028,9 +3097,13 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     lastFrame = now;
     const motion = !reduced.matches;
     if (giftEntry === "drop") {
+      if (motion && !giftDropMotion) {
+        geometry();
+        giftDropMotion = planGiftDrop();
+      }
       giftDropTime += dt;
-      if (!motion || giftDropTime >= giftDropDuration) {
-        if (motion) dt = giftDropTime - giftDropDuration;
+      if (!motion || giftDropTime >= giftDropMotion.duration) {
+        if (motion) dt = giftDropTime - giftDropMotion.duration;
         setGiftEntry("intro");
       }
     }
