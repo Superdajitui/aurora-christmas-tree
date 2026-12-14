@@ -23,7 +23,7 @@ body{color:var(--ice);font:16px/1.45 "Segoe UI","Microsoft YaHei",system-ui,sans
 #interaction:active{cursor:grabbing}
 #interaction[hidden]{display:none}
 .scene.is-awaiting-gift #interaction{pointer-events:none}
-.scene.is-awaiting-gift .interaction-hint{visibility:hidden}
+.scene.is-awaiting-gift .interaction-hint,.scene.is-awaiting-gift #treeCanvas{visibility:hidden}
 .gift-start{position:absolute;top:50%;left:50%;z-index:1;width:var(--gift-hit,40vmin);height:var(--gift-hit,40vmin);padding:0;transform:translate(-50%,-50%);border:0;border-radius:22%;background:transparent;touch-action:manipulation}
 .gift-start:focus-visible{outline:2px solid #ffe2f3;outline-offset:.4rem}
 .gift-start span{position:absolute;top:calc(100% + clamp(.7rem,2.1vh,1.3rem));left:50%;transform:translateX(-50%);padding:.42rem .9rem;border:1px solid #f4c8e240;border-radius:100px;background:#130e1bc9;color:#f9e4f2;font-size:.86rem;line-height:1.3;white-space:nowrap;text-shadow:0 1px 7px #0a0610}
@@ -34,7 +34,7 @@ body{color:var(--ice);font:16px/1.45 "Segoe UI","Microsoft YaHei",system-ui,sans
 .brand span{font-size:1.55rem;line-height:1;color:#ffe2f2;text-shadow:0 0 14px #eaa8dc}
 .brand h1{font-size:1rem;line-height:1.3;margin:0;font-weight:600;letter-spacing:.16em;white-space:nowrap}
 button{appearance:none;color:inherit;font:inherit;cursor:pointer}
-.control{display:inline-flex;align-items:center;justify-content:center;gap:.55rem;min-height:43px;padding:.51rem .9rem;border:1px solid var(--border);border-radius:100px;background:var(--glass);font-size:.875rem;font-weight:550;white-space:nowrap;transition:background .2s,border-color .2s;pointer-events:auto}
+.control{display:inline-flex;align-items:center;justify-content:center;gap:.55rem;min-height:43px;padding:.51rem .9rem;border:1px solid var(--border);border-radius:100px;background:var(--glass);font-size:.875rem;font-weight:550;white-space:nowrap;transition:background .2s,border-color .2s,transform .26s cubic-bezier(.2,.82,.25,1);pointer-events:auto}
 .control:hover,.control[aria-pressed="true"]{background:rgba(46,76,105,.79);border-color:rgba(205,233,255,.55)}
 .control:focus-visible,#interaction:focus-visible{outline:2px solid #c4ebff;outline-offset:4px}
 .camera-control{background:rgba(46,25,43,.88);border-color:rgba(235,170,214,.52)}
@@ -83,7 +83,21 @@ button{appearance:none;color:inherit;font:inherit;cursor:pointer}
 @container (max-width:314px){
   .controls .icon{display:none}
 }
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+.control:active{transform:scale(.963);transition-duration:.08s}
+.control .icon{transition:transform .36s cubic-bezier(.22,.94,.28,1.38)}
+.control[aria-pressed="true"] .icon{transform:scale(1.13)}
+#shapeButton[aria-pressed="true"] .icon{transform:rotate(45deg) scale(1.1)}
+#replayButton:active .icon{transform:rotate(-55deg);transition-duration:.1s}
+.gift-start span{transition:transform .28s ease-out,background .22s,border-color .22s}
+.gift-start:is(:hover,:focus-visible) span{transform:translate(-50%,-3px)}
+.gift-start:active span{transform:translate(-50%,1px)}
+@keyframes softly-in{from{opacity:0}to{opacity:1}}
+.camera-panel:not([hidden]),.scene:not(.is-awaiting-gift) .interaction-hint{animation:softly-in .35s ease-out}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important;animation:none!important}
+  .control:active,.control .icon{transform:none!important}
+  .gift-start span{transform:translateX(-50%)!important}
+}
 </style>
 <!-- Pinyon Script
 Copyright 2024 The Pinyon Project Authors (https://github.com/SorkinType/Pinyon)
@@ -215,7 +229,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <script>
 "use strict";
 
-function drawWinterBackground(canvas) {
+function drawWinterBackground(canvas, stars) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   if (!width || !height) return;
@@ -382,6 +396,9 @@ function drawWinterBackground(canvas) {
     const glint = random();
     const radius = .20 + glint ** 6 * .84;
     const alpha = .08 + glint ** 4 * .43;
+    if (glint > .915 && (y < height * .155 || Math.abs(x / width - .5) > .29)) {
+      stars.push([x, y, radius, glint]);
+    }
     context.fillStyle = 'rgba(204,225,255,' + alpha + ')';
     context.beginPath();
     context.arc(x, y, radius, 0, 2 * Math.PI);
@@ -677,7 +694,9 @@ function createGestureInput({ video, onStatus, onPose, onRotate }) {
       return;
     }
     rawX = x;
-    smoothX += (x - smoothX) * (1 - Math.exp(-elapsed / 38));
+    // Filter still-hand jitter more heavily than a deliberate sweep.
+    const lag = 65 - 39 * Math.min(1, Math.abs(x - smoothX) / .060);
+    smoothX += (x - smoothX) * (1 - Math.exp(-elapsed / lag));
     const movement = smoothX - rotationX;
     if (Math.abs(movement) >= 0.003) {
       rotationX = smoothX;
@@ -1019,9 +1038,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
 
   // Lid and bow lift together, retaining their contact when closed.
   context.save();
-  context.translate(.325 * lift, -.38 * lift);
+  const swing = Math.sin(Math.PI * lift);
+  context.translate(.325 * lift - .042 * swing, -.38 * lift - .083 * swing);
   context.translate(.0, -.65);
-  context.rotate(.32 * lift);
+  context.rotate(.32 * lift + .11 * swing);
   context.translate(0, .65);
 
   facet([[-.49,-.668],[.064,-.518],[.064,-.410],[-.49,-.559]], gradient([-.48,-.67,.13,-.4], [
@@ -1082,6 +1102,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
 (() => {
   const byId = (id) => document.getElementById(id);
   const sky = byId("skyCanvas");
+  const stars = [];
+  let skyX = 0, skyY = 0, skyBank = 0, skyScale = 1;
   const foreground = byId("foreground");
   let tree = byId("treeCanvas");
   const detail = byId("detailCanvas");
@@ -1272,6 +1294,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
   ];
   let w = 1, h = 1, dpr = 1, unit = 1, center = 0, base = 0, zoom = 1, targetZoom = 1;
   let time = 0, angle = .06, targetAngle = .06, lastFrame = 0, frame = 0;
+  let coast = 0, dragRate = 0, manualHold = 0, scatterSpeed = 0;
+  let windX = 0, windTip = 0, windZ = 0;
   const giftRelease = .63, flightEnd = 2.78, riseStart = 3.12, riseEnd = 6.43, introEnd = 7.62;
   // Time, lens, horizontal and vertical offsets, yaw, pitch, tracking lift, and roll.
   const cameraKeyframes = [
@@ -1356,6 +1380,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
   const vertexSource = [
     "attribute vec3 aTree; attribute vec3 aCloud; attribute vec3 aLight; attribute vec4 aHeart; attribute float aFrost;",
     "uniform vec2 uViewport; uniform vec2 uOrigin; uniform vec2 uHeartMotion; uniform vec2 uOutlineReveal;",
+    "uniform vec3 uWind; uniform float uHeartScale;",
     "uniform float uUnit, uDpr, uTime, uOpening, uScatter, uAngle, uBurst, uHeart, uHeartYaw, uPitch, uGroundCloud, uIntroTime;",
     "varying vec3 vColor; varying float vOpacity;",
     "void main() {",
@@ -1380,16 +1405,21 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     "    float elevation = mix(ripple, aTree.y, lift) + arc * (0.058 + aTree.y * 0.19);",
     "    forming = vec3(coil.x * bc + coil.y * bs, elevation, coil.y * bc - coil.x * bs);",
     "  }",
-    "  vec3 p = mix(forming, aCloud, uScatter);",
+    "  float bendWeight = aTree.y * aTree.y * lift;",
+    "  forming.xz += bendWeight * vec2(uWind.x + uWind.y * aTree.y, uWind.z);",
+    "  float route = uScatter + (aLight.y - 0.5) * uScatter * (1.0 - uScatter) * 1.08;",
+    "  float bow = 4.0 * route * (1.0 - route);",
+    "  vec3 p = mix(forming, aCloud, route);",
+    "  p += vec3(aCloud.z * 0.18, 0.05 + aLight.x * 0.09, -aCloud.x * 0.18) * bow;",
     "  float phase = aLight.x * 49.0 + uTime * (0.7 + aLight.y);",
-    "  p.x += 0.023 * sin(phase) * uScatter;",
-    "  p.y += 0.018 * cos(phase * 1.11) * uScatter;",
+    "  p.x += 0.023 * sin(phase) * route;",
+    "  p.y += 0.018 * cos(phase * 1.11) * route;",
     "  p += (aCloud - vec3(0.0, 0.47, 0.0)) * uBurst * aLight.z * 0.38;",
     "  float s = sin(uAngle), c = cos(uAngle);",
     "  vec3 rotated = vec3(p.x*c + p.z*s, p.y, p.z*c - p.x*s);",
     "  float hs = sin(uHeartYaw), hc = cos(uHeartYaw);",
     "  vec3 heart = vec3(aHeart.x*hc + aHeart.z*hs, aHeart.y, aHeart.z*hc - aHeart.x*hs);",
-    "  heart += (heart - vec3(0.0, 0.51, 0.0)) * (0.018 * sin(uTime * 2.3) + uBurst * 0.13 + uHeartMotion.y * 0.095);",
+    "  heart += (heart - vec3(0.0, 0.51, 0.0)) * (uHeartScale - 1.0);",
     "  float heartMix = 0.0, trace = 0.0, dustShade = 0.73, grainScale = 1.0, grainFlash = 0.0;",
     "  vec3 shape = rotated;",
     "  if (uHeart > 0.001) {",
@@ -1497,7 +1527,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, pointStride * 4, offset * 4);
     }
     const uploads = {};
-    for (const name of ["Viewport", "Origin", "Unit", "Dpr", "Time", "Opening", "Scatter", "Angle", "Burst", "Heart", "HeartYaw", "HeartMotion", "OutlineReveal", "Pitch", "GroundCloud", "IntroTime"]) {
+    for (const name of ["Viewport", "Origin", "Unit", "Dpr", "Time", "Opening", "Scatter", "Angle", "Burst", "Heart", "HeartYaw", "HeartMotion", "OutlineReveal", "Pitch", "GroundCloud", "IntroTime", "Wind", "HeartScale"]) {
       uploads[name] = gl.getUniformLocation(program, "u" + name);
     }
     gl.enable(gl.BLEND);
@@ -1517,6 +1547,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
       gl.uniform1f(uploads.GroundCloud, groundCloud);
       gl.uniform1f(uploads.IntroTime, introTime);
       gl.uniform1f(uploads.Burst, burstPulse());
+      gl.uniform3f(uploads.Wind, windX, windTip, windZ);
+      gl.uniform1f(uploads.HeartScale, heartScale());
       gl.uniform1f(uploads.Heart, heart);
       gl.uniform1f(uploads.HeartYaw, heartYaw());
       gl.uniform2f(uploads.HeartMotion, heartReveal, heartThump);
@@ -1529,7 +1561,12 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     return Math.sin(angle) * .22 + Math.sin(time * .61) * .065;
   }
   function heartScale() {
-    return 1 + .018 * Math.sin(time * 2.3) + burstPulse() * .13 + heartThump * .095;
+    const breath = .014 * Math.sin(time * 2.15) + .004 * Math.sin(time * 4.3 - .76);
+    return 1 + breath + burstPulse() * .13 + heartThump * .095;
+  }
+  // Keep the crown, frosted branches, ribbon and pendants on the same flexible stem.
+  function projectTree(x, y, z) {
+    return project(x + y * y * (windX + windTip * y), y, z + y * y * windZ);
   }
   function project(x, y, z, yaw = cameraYaw) {
     const cosine = Math.cos(yaw), sine = Math.sin(yaw);
@@ -1542,7 +1579,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     return [center + horizontal * lens * unit, base + (-height * lens + depth * .142) * unit, depth];
   }
   function burstPulse() {
-    return burst < 1.7 ? Math.sin(Math.min(1, burst / 1.7) * Math.PI) * Math.exp(-burst * .6) : 0;
+    return !reduced.matches && burst < 1.7 ? Math.sin(Math.min(1, burst / 1.7) * Math.PI) * Math.exp(-burst * .6) : 0;
   }
   function createCanvasFallback(canvas) {
     const render = canvas.getContext("2d");
@@ -1594,10 +1631,18 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
           formingY = ripple * (1 - lift) + y * lift + arc * (.058 + y * .19);
           formingZ = coilZ * bc - coilX * bs;
         }
+        const bendWeight = y * y * lift;
+        formingX += bendWeight * (windX + windTip * y);
+        formingZ += bendWeight * windZ;
         const spread = impulse * bright * .38;
-        const x = formingX * (1 - scatter) + points[i + 3] * (scatter + spread);
-        const py = formingY * (1 - scatter) + points[i + 4] * scatter + (points[i + 4] - .47) * spread;
-        const z = formingZ * (1 - scatter) + points[i + 5] * (scatter + spread);
+        const route = scatter + (speed - .5) * scatter * (1 - scatter) * 1.08;
+        const bow = 4 * route * (1 - route);
+        const phase = seed * 49 + time * (.7 + speed);
+        const x = formingX * (1 - route) + points[i + 3] * (route + spread) +
+          points[i + 5] * .18 * bow + .023 * Math.sin(phase) * route;
+        const py = formingY * (1 - route) + points[i + 4] * route + (points[i + 4] - .47) * spread +
+          (.05 + seed * .09) * bow + .018 * Math.cos(phase * 1.11) * route;
+        const z = formingZ * (1 - route) + points[i + 5] * (route + spread) - points[i + 3] * .18 * bow;
         let shapeX = x * c + z * s, shapeY = py, rotatedDepth = z * c - x * s;
         let heartMix = 0, trace = 0, dustShade = .73, grainScale = 1, grainFlash = 0;
         if (heart > .001) {
@@ -1664,7 +1709,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
         const lens = 1 + depth * .13;
         const px = center + shapeX * lens * unit;
         const screenY = base + (-height * lens + depth * .142) * unit;
-        const twinkle = .5 + .5 * Math.sin(points[i + 6] * 57 + time * (1 + points[i + 7]));
+        const twinkle = .5 + .5 * Math.sin(phase * 1.19);
         const frost = points[i + 13];
         const light = 1 + canopy * (.99 * frost - .46);
         const heartLight = (1 - (heart - heartMix) * dustShade) * (1 + heart * (trace * 1.18 + grainFlash * .74) + heartMix * heartThump * .30);
@@ -1729,8 +1774,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     }
 
     const impact = seconds - flightEnd;
-    const strike = easeRange(impact, 0, .082) * (1 - easeRange(impact, .092, .37));
-    const recoil = easeRange(impact, .12, .29) * (1 - easeRange(impact, .30, .57));
+    const strike = .78 * easeRange(impact, 0, .107) * (1 - easeRange(impact, .11, .39));
+    const recoil = .73 * easeRange(impact, .15, .33) * (1 - easeRange(impact, .34, .61));
     view[1] += strike * .35 - recoil * .105;
     view[3] += strike * .054 - recoil * .021;
     view[5] += strike * .053 - recoil * .021;
@@ -1758,7 +1803,9 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
   }
   function startGiftDrop() {
     giftDropTime = 0;
+    manualHold = .86;
     giftDropMotion = null;
+    lastFrame = 0;
     setGiftEntry("drop");
     replayGuard = !reduced.matches;
     schedule();
@@ -1789,7 +1836,9 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     unit = baseUnit * zoom * (1 + (Math.max(1, lens) - 1) * amount);
     center = w * .5 + baseUnit * drift * amount;
     // Keep the landing in the lower frame, then return to the original dolly as it pushes in.
-    const landingFraming = h * (shortLandscape ? .182 : .112) * (1 - easeRange(introTime, .035, .60));
+    const framingTime = cutCamera ? cutCamera[0] : introTime;
+    const landingFraming = h * (shortLandscape ? .182 : .112) * (1 - easeRange(framingTime, .035, .60)) *
+      (cutCamera ? 1 - easeRange(cutElapsed, 0, .35) : 1);
     base = restingBase + (h * lift + baseUnit * focusLift) * amount + landingFraming;
     cameraYaw = angle + yaw * (portrait ? .75 : 1);
     cameraPitch = tilt * amount;
@@ -1800,18 +1849,21 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     if (cutCamera || introTime < introEnd) {
       viewBank = roll * (portrait ? .54 : 1);
       const aspect = Math.max(w / h, h / w);
-      const skyBank = viewBank * .44;
+      skyBank = viewBank * .44;
       const parallaxZoom = ((Math.max(1, lens) - 1) * .19 + Math.abs(yaw) * .040) * amount;
       const skyOverscan = Math.abs(skyBank) * aspect;
       viewScale = Math.cos(viewBank) + Math.abs(Math.sin(viewBank)) * aspect;
       const xBound = w * parallaxZoom * .44;
       const yBound = h * parallaxZoom * .44;
-      const skyX = clamp(snowPanX * .31 - yaw * w * .037, -xBound, xBound);
-      const skyY = clamp(snowPanY * .29, -yBound, yBound);
+      skyX = clamp(snowPanX * .31 - yaw * w * .037, -xBound, xBound);
+      skyY = clamp(snowPanY * .29, -yBound, yBound);
+      skyScale = 1 + parallaxZoom + skyOverscan;
       foreground.style.transform = "rotate(" + viewBank + "rad) scale(" + viewScale + ")";
       sky.style.transform = "translate3d(" + skyX + "px, " + skyY + "px, 0) rotate(" + skyBank +
-        "rad) scale(" + (1 + parallaxZoom + skyOverscan) + ")";
+        "rad) scale(" + skyScale + ")";
     } else if (foreground.style.transform) {
+      skyX = skyY = skyBank = 0;
+      skyScale = 1;
       foreground.style.transform = "";
       sky.style.transform = "";
     }
@@ -1844,7 +1896,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     greetingOrigins.length = 0;
     greetingCanvas.width = Math.max(1, Math.round(w * dpr));
     greetingCanvas.height = Math.max(1, Math.round(h * dpr));
-    drawWinterBackground(sky);
+    stars.length = 0;
+    drawWinterBackground(sky, stars);
     sizeDirty = false;
   }
 
@@ -1993,9 +2046,9 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     context.restore();
     context.fillStyle = "#efb0d4";
     for (const [theta, radius, light, ring] of orbits) {
-      const a = theta + time * (.018 + .004 * ring);
+      const a = theta + time * (.026 - .005 * ring) + .006 * Math.sin(time * .66 + ring);
       const front = .5 + .5 * Math.sin(a);
-      const ripple = .55 + .45 * Math.sin(theta * 5 + ring * 1.7);
+      const ripple = .58 + .42 * Math.sin(theta * 5 + ring * 1.7 - time * (.34 + .04 * ring));
       context.globalAlpha = (.085 + light * light * .40) * ripple * (.52 + front * .48);
       const size = .37 + light ** 4 * 1.53;
       context.fillRect(center + Math.cos(a) * radius * unit, floorY + (.029 + Math.sin(a) * radius * (.166 + cameraPitch * .26)) * unit, size, size);
@@ -2012,7 +2065,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     let prior;
     for (let i = 0; i <= count; i++) {
       const point = garlandPath[i];
-      const p = project(...point);
+      const p = projectTree(...point);
       const y = point[1];
       if (prior) {
         const bin = clamp(Math.floor((Math.atan2(p[2], Math.max(.026, .48 * (1 - y))) + .8) / .39), 0, 3);
@@ -2038,6 +2091,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
       context.stroke(paths[i]);
     }
     context.globalAlpha = 1;
+    if (ribbon < 1) {
+      const ember = fade * easeRange(ribbon, 0, .085) * (1 - easeRange(ribbon, .93, 1));
+      glow(prior[0], prior[1], scale * 14, "255,213,241", ember * .73);
+    }
   }
 
   function glow(x, y, radius, color, alpha = 1) {
@@ -2087,9 +2144,11 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     context.lineCap = "round";
     if (fade > .015) {
       for (let section = 0; section < 5; section++) {
-        const end = Math.max(0, progress - section * .061);
-        const start = Math.max(0, end - .063);
-        if (end <= start) break;
+        // Sample equal ages, not distances: the trail contracts as the light turns.
+        const end = flightProgress(introTime - section * .084);
+        const start = flightProgress(introTime - (section + 1) * .084 - .003);
+        if (end <= 0) break;
+        if (end <= start) continue;
         const ribbon = new Path2D();
         for (let step = 0; step <= 12; step++) {
           const [px, py] = project(...flightLocation(start + (end - start) * step / 12));
@@ -2152,8 +2211,13 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     glow(0, 0, radius * 1.2, "241,108,179", opacity * .51);
     context.strokeStyle = "#ffc9e7";
     context.globalAlpha = opacity * .62;
-    context.lineWidth = clamp(unit * .005, 1.6, 4.8);
+    context.lineWidth = clamp(unit * .005, 1.6, 4.8) * (1 - expansion * .45);
     context.beginPath(); context.arc(0, 0, radius, 0, tau); context.stroke();
+    if (age > .09) {
+      const echo = 1 - Math.exp(-3.72 * (age - .09));
+      context.globalAlpha = opacity * .25 * easeRange(age, .09, .16);
+      context.beginPath(); context.arc(0, 0, unit * .91 * echo, 0, tau); context.stroke();
+    }
     context.restore();
 
     context.save();
@@ -2183,13 +2247,14 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     context.restore();
   }
   function crownSize() {
-    return clamp(unit * (.126 + .007 * Math.sin(time * 2.55)), 28, 88);
+    const breath = .005 * Math.sin(time * 2.23) + .002 * Math.sin(time * 4.46 - .8);
+    return clamp(unit * (.126 + breath), 28, 88);
   }
   function crown() {
     const appear = easeRange(introTime, 5.96, 6.80);
     const opacity = appear * (1 - smooth(clamp(scatter * 1.28))) * (1 - heart);
     if (opacity < .012) return;
-    const [x, y] = project(0, crownHeight, 0);
+    const [x, y] = projectTree(0, crownHeight, 0);
     const width = crownSize();
     const arrivalFlash = appear * (1 - appear);
     context.save();
@@ -2211,7 +2276,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     for (const [tip, span, rise] of whorls) {
       const reveal = easeRange(opening, tip, tip + .08);
       if (reveal <= 0) break;
-      const [x, y] = project(0, tip + rise * .25, span * .43);
+      const [x, y] = projectTree(0, tip + rise * .25, span * .43);
       const width = unit * span * .92;
       context.save();
       context.translate(x, y);
@@ -2226,13 +2291,14 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     context.save();
     context.fillStyle = "#fff0f7";
     for (const [index, point] of branchGlints.entries()) {
-      if (point[1] > opening - .04) continue;
-      const flash = ((.5 + .5 * Math.sin(time * (1.65 + index % 5 * .58) + index * 5.47)) ** 9) * fade;
-      if (flash < .18) continue;
-      const [x, y] = project(...point);
+      const lit = easeRange(opening, point[1] - .018, point[1] + .045);
+      if (!lit) continue;
+      const flash = ((.5 + .5 * Math.sin(time * (1.65 + index % 5 * .58) + index * 5.47)) ** 9) * fade * lit;
+      if (flash < .025) continue;
+      const [x, y] = projectTree(...point);
       const radius = clamp(unit * .012, 3.5, 11) * (.55 + flash * .45);
       context.globalAlpha = flash * .81;
-      context.fill(starShape(x, y, radius, .12, 4, 0));
+      context.fill(starShape(x, y, radius, .12, 4, .17 * Math.sin(time * 1.2 + index)));
     }
     context.restore();
   }
@@ -2272,23 +2338,31 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
       [giftUnbrakedRetreat(firstHit), 1 - giftFirstSpeed],
       [giftUnbrakedRetreat(secondHit), giftFirstSpeed * (1 - giftSecondSpeed)]
     ];
-    const fullRetreat = giftRetreatDistance(thirdHit, contactLosses);
+    // Keep the remaining horizontal velocity at the last contact, then brake on the ice.
+    const glideTime = .115;
+    const age = thirdHit - giftRetreatDelay;
+    const speed = Math.exp(-giftAirDrag * age) * (1 - Math.exp(-giftRetreatRamp * age)) *
+      giftFirstSpeed * giftSecondSpeed;
+    const glide = .5 * speed * glideTime;
+    const fullRetreat = giftRetreatDistance(thirdHit, contactLosses) + glide;
     return {launchSpeed, apex, firstHit, firstLaunch, secondHit, secondLaunch, thirdHit,
-      duration:thirdHit + .148, contactLosses, fullRetreat};
+      duration:thirdHit + .148, contactLosses, fullRetreat, glide, glideTime};
   }
   const waitingGift = {depth:0, altitude:1, tilt:-.104, squash:0, impact:0, bounce:0};
   function giftDropPose(seconds, motion) {
     const {launchSpeed, firstHit, firstLaunch, secondHit, secondLaunch, thirdHit, duration, contactLosses, fullRetreat} = motion;
     const time = clamp(seconds, 0, duration);
     const drop = clamp(time / firstHit);
-    const depth = giftRetreatDistance(Math.min(time, thirdHit), contactLosses) / fullRetreat;
+    const glideProgress = clamp((time - thirdHit) / motion.glideTime);
+    const retreat = giftRetreatDistance(Math.min(time, thirdHit), contactLosses);
+    const depth = (retreat + motion.glide * glideProgress * (2 - glideProgress)) / fullRetreat;
     let height = 0;
     let tilt = 0;
     let bounce = 3;
     if (time < firstHit) {
       bounce = 0;
       height = giftDropHeight + launchSpeed * time - .5 * giftGravity * time ** 2;
-      tilt = -.104 + .207 * smooth(drop) + .042 * (4 * drop * (1 - drop)) ** 2;
+      tilt = waitingGift.tilt + (.103 - waitingGift.tilt) * smooth(drop) + .042 * (4 * drop * (1 - drop)) ** 2;
     } else if (time < thirdHit) {
       const first = time < secondHit;
       const hop = first ? giftFirstHop : giftSecondHop;
@@ -2309,10 +2383,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
       [secondHit, giftSecondHop.contact, .145, .64], [thirdHit, .030, .075, .34]];
     for (const [hit, hold, compression, strength] of contacts) {
       const age = time - hit;
-      const press = hold * .46;
-      const compress = easeRange(age, 0, press) * (1 - easeRange(age, press, hold));
-      const stretch = easeRange(age, hold, hold + .037) * (1 - easeRange(age, hold + .037, hold + .093));
-      squash += compression * (compress - stretch * .29);
+      const press = hold * .66;
+      const compress = easeRange(age, 0, press) * (1 - easeRange(age, press, hold + .022));
+      const stretch = easeRange(age, hold + .011, hold + .045) * (1 - easeRange(age, hold + .045, hold + .099));
+      squash += compression * (.81 * compress - stretch * .21);
       impact += strength * easeRange(age, 0, .018) * (1 - easeRange(age, .018, .111));
     }
     const altitude = Math.max(0, height / giftDropHeight);
@@ -2409,7 +2483,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     if (pose.impact > 0) glow(0, 0, 1.33, "237,151,204", pose.impact * .21);
     context.restore();
 
-    if (giftEntry === "waiting") glow(w * .5, h * .5, size * .94, "223,103,171", .18);
+    if (giftEntry === "waiting") {
+      const breath = Math.sin(time * 1.72 - .5);
+      glow(w * .5, h * .5, size * (.94 + .024 * breath), "223,103,171", .18 + .024 * breath);
+    }
     drawGift(context, {x, y, size, tilt:pose.tilt, squash:pose.squash, shadow:false});
   }
   function giftOnIce() {
@@ -2472,17 +2549,24 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     context.fill();
   }
   function ornaments() {
-    const fade = smooth(clamp((opening - .8) * 5)) * (1 - clamp(scatter * 1.3));
+    const fade = 1 - smooth(clamp(scatter * 1.3));
     if (fade < .015) return;
     for (const [y, theta, kind] of decorations) {
+      const hang = easeRange(opening, .72 + .17 * y, .84 + .16 * y);
+      if (!hang) continue;
       const radius = radiusAt(y, theta) * .99;
-      const [x, py, z] = project(Math.cos(theta) * radius, y, Math.sin(theta) * radius);
+      const [x, py, z] = projectTree(Math.cos(theta) * radius, y, Math.sin(theta) * radius);
       const detailed = kind === "bell" || kind === "snow";
       const size = clamp(unit * (detailed ? .017 : .008), 3, 12) * (1 + z * .41);
       context.save();
-      context.globalAlpha = fade * clamp(.78 + z * .92, .28, .99);
-      context.translate(x, py);
-      context.rotate(.13 * Math.sin(time * 1.24 + theta) + z * .23);
+      context.globalAlpha = fade * hang * clamp(.78 + z * .92, .28, .99);
+      const swing = .105 * Math.sin(time * (1.26 + .34 * y) + theta) + .052 * Math.sin(time * .83 - y);
+      const settle = Math.sin(hang * Math.PI * 2) * (1 - hang) * .37;
+      context.translate(x, py - size);
+      context.rotate(swing + settle + z * .20);
+      context.translate(0, size);
+      const scale = .77 + .23 * hang + .085 * Math.sin(Math.PI * hang);
+      context.scale(scale, scale);
       if (kind === "bell") {
         glow(0, 0, size * 1.75, "231,179,103", .26);
         bell(size);
@@ -2492,12 +2576,36 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     }
   }
 
+  function twinkleSky() {
+    // Replay the sky's transform inside the banked foreground; never repaint the haze.
+    context.save();
+    context.translate(w * .5, h * .5);
+    context.rotate(-viewBank);
+    context.scale(1 / viewScale, 1 / viewScale);
+    context.translate(skyX, skyY);
+    context.rotate(skyBank);
+    context.scale(skyScale, skyScale);
+    context.translate(-w * .5, -h * .5);
+    context.fillStyle = "#d6e6ff";
+    for (const [x, y, radius, seed] of stars) {
+      const shimmer = .5 + .5 * Math.sin(time * (.78 + (seed - .9) * 12) + x * .13);
+      context.globalAlpha = .34 * shimmer ** 3;
+      context.fillRect(x - radius * .5, y - radius * .5, radius, radius);
+    }
+    context.restore();
+  }
   function fallingSnow() {
+    const gust = 18 * Math.sin(time * .36) + 7 * Math.sin(time * .74 + 1.27);
+    const wrap = (value, span) => ((value + 8) % (span + 16) + span + 16) % (span + 16) - 8;
     context.fillStyle = "#f6dce9";
     for (const [x, y, phase, depth] of snow) {
       const parallax = .09 + .60 * depth ** 2;
-      const px = x * w + Math.sin(time * .23 + phase * 25) * (12 + depth * 32) - snowPanX * parallax;
-      const py = ((y + time * (.012 + depth * .031)) % 1.04) * h - snowPanY * parallax;
+      const flutter = time * (.73 + .50 * phase) + phase * 25;
+      const drift = Math.sin(time * .28 + phase * 11) * (10 + 16 * depth) +
+        (gust + 5 * Math.sin(flutter) - snowPanX) * parallax;
+      const px = wrap(x * (w + 16) + drift, w);
+      const fall = h * (.012 + depth * .031) * (.89 + .22 * phase);
+      const py = wrap(y * (h + 16) + time * fall + 1.9 * depth * Math.cos(flutter) - snowPanY * parallax, h);
       const size = .35 + depth ** 3 * 2.2;
       context.globalAlpha = (.09 + depth * .28) * (.76 + .24 * Math.sin(phase * 55 + time));
       if (depth > .91) {
@@ -2511,17 +2619,23 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
   }
   function burstStars() {
     if (burst > 1.55) return;
-    const radius = unit * (.1 + .8 * (1 - Math.exp(-burst * 2.5)));
+    const still = reduced.matches;
     for (let i = 0; i < 34; i++) {
-      const theta = i * 2.399963;
-      const factor = .38 + (i * .618034 % 1) * .62;
+      const seed = i * .618034 % 1;
+      const age = burst - (still ? 0 : seed * .096);
+      if (age <= 0) continue;
+      const travel = still ? .45 : age;
+      const radius = unit * (.045 + .84 * (1 - Math.exp(-travel * (2.44 + seed * .53))));
+      const theta = i * 2.399963 + .11 * Math.sin(i * 6.5) * travel;
+      const factor = .38 + seed * .62;
       const x = center + Math.cos(theta) * radius * factor;
-      const y = base - unit * .48 + Math.sin(theta) * radius * factor + burst * burst * 19;
-      const size = (2 + i % 5) * (1 - burst / 1.8);
-      context.globalAlpha = (1 - burst / 1.55) * (.68 + .32 * Math.sin(i + hue));
+      const y = base - unit * .48 + Math.sin(theta) * radius * factor + travel * travel * unit * .045;
+      const size = (2 + i % 5) * (1 - travel / 1.8);
+      const light = easeRange(age, 0, still ? .17 : .055) * (1 - easeRange(burst, .15, 1.55));
+      context.globalAlpha = light * (.68 + .32 * Math.sin(i + hue));
       glow(x, y, size * 3.9, "164,214,255", .55);
       context.fillStyle = "#f4fbff";
-      context.fill(starShape(x, y, size, .21, 4, theta * .12));
+      context.fill(starShape(x, y, size, .21, 4, theta * .12 + travel * (.4 + .76 * seed)));
     }
     context.globalAlpha = 1;
   }
@@ -2534,16 +2648,17 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     for (const [startX, startY, delay, speed] of meteors) {
       const travel = staticStreaks ? .35 : (meteorTime - delay) / .9;
       if (travel <= 0 || travel >= 1) continue;
-      const run = Math.min(w, 1560) * .46 * travel * speed;
+      const distance = travel * (.84 + .16 * travel);
+      const run = Math.min(w, 1560) * .46 * distance * speed;
       const x = w * startX + run;
       const y = h * startY + run * .49;
-      const length = Math.min(w * .24, 164) * speed;
+      const length = Math.min(w * .24, 164) * speed * easeRange(travel, 0, .26);
       const tailX = x - length, tailY = y - length * .49;
       const streak = context.createLinearGradient(tailX, tailY, x, y);
       streak.addColorStop(0, "rgba(152,157,255,0)");
       streak.addColorStop(.68, "rgba(163,193,255,.36)");
       streak.addColorStop(1, "#f5f7ff");
-      context.globalAlpha = Math.sin(Math.PI * travel) * fade;
+      context.globalAlpha = easeRange(travel, 0, .20) * (1 - easeRange(travel, .36, 1)) * fade;
       context.strokeStyle = streak;
       context.lineWidth = 1.75 * speed;
       context.beginPath();
@@ -2792,15 +2907,15 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     }
     const stream = finaleStreams[dot.stream];
     if (!greetingOrigins[dot.stream]) {
-      const [heartX, heartY] = project(0, crownHeight, 0);
+      const [heartX, heartY] = projectTree(0, crownHeight, 0);
       const scale = crownSize();
       greetingOrigins[dot.stream] = toViewport(heartX + stream.dust[0] * scale, heartY - stream.dust[1] * scale);
     }
     const [sx, sy] = greetingOrigins[dot.stream];
-    const t = 1 - (1 - progress) ** 1.34;
+    const t = progress + progress * (1 - progress) * (.34 + .66 * progress);
     const inverse = 1 - t;
     const early = 3 * inverse * inverse * t, late = 3 * inverse * t * t;
-    const curl = Math.sin(Math.PI * progress);
+    const curl = Math.sin(Math.PI * t);
     const spread = reach * side * (.69 + stream.turn * .39 + (dot.seed - .5) * .26);
     const firstBend = clamp(sx + spread, w * .037, w * .963);
     const secondBend = clamp(tx + spread * .41, w * .037, w * .963);
@@ -2866,10 +2981,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     }
 
     const p = elapsed / dot.heartTravel;
-    const t = p + .105 * Math.sin(Math.PI * p) - .029 * Math.sin(tau * p);
+    const t = p + p * (1 - p) * (.14 + .86 * p);
     const rest = 1 - t;
     const early = 3 * rest * rest * t, late = 3 * rest * t * t;
-    const sway = Math.sin(Math.PI * p);
+    const sway = Math.sin(Math.PI * t);
     const swell = .96 + .13 * dot.seed;
     const wind = t * tau * 1.24 + dot.side * .76 + dot.heartDelay * 2.83;
     const eddy = Math.sin(t * tau * 2.3 + dot.ringPhase * 2 + dot.seed * tau);
@@ -2978,22 +3093,24 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
       heartThump = beat - rebound;
     }
   }
-  function visitFinaleDots(output, emit, showText, showParcels, scriptTrails, parcelTrails) {
+  function visitFinaleDots(output, emit, showText, showParcels, scriptTrails, parcelTrails, ink = 0) {
     const reach = Math.min(unit, w * .84);
     const settled = greetingTime >= finaleLength(finaleKind);
     if (showText && greetingRaster) {
       const {particles, x, y} = greetingRaster;
+      const write = ink > 0 ? (layer, x, y, size, alpha, color) =>
+        emit(layer, x, y, size, alpha * (1 - ink), color) : emit;
       if (settled) {
         for (const dot of particles) emit(output, x + dot.x, y + dot.y, dot.size, dot.alpha, dot.color);
       } else if (finaleKind === "crown") {
         for (const dot of particles) {
-          fillFlightDot(dot, x + dot.x, y + dot.y, dot.size, -1, output, scriptTrails, reach, emit);
+          fillFlightDot(dot, x + dot.x, y + dot.y, dot.size, -1, output, scriptTrails, reach, write);
         }
       } else {
         const yaw = heartYaw();
         const ringLimit = clamp(w * .977 / (unit * .992), 1.035, 1.23);
         for (const dot of particles) {
-          fillHeartFlightDot(dot, x + dot.x, y + dot.y, greetingTime, output, scriptTrails, reach, yaw, ringLimit, emit);
+          fillHeartFlightDot(dot, x + dot.x, y + dot.y, greetingTime, output, scriptTrails, reach, yaw, ringLimit, write);
         }
       }
     }
@@ -3036,7 +3153,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
         const outward = 1 - (1 - p) ** 1.8;
         const flutter = Math.sin(dot.phase + p * tau * 1.15) * Math.sin(p * Math.PI);
         const x = (dot.x + dot.dx * outward) * w;
-        const y = (dot.y + dot.dy * outward + dot.curl * flutter) * h;
+        const fall = .075 * Math.min(unit, w) * age * age;
+        const y = (dot.y + dot.dy * outward + dot.curl * flutter) * h + fall;
         const alpha = dot.alpha * (1 - easeRange(p, .10, 1));
         gatherDot(layers, x, y, dot.size * (1 + .30 * Math.sin(p * Math.PI)), alpha, dot.color);
       }
@@ -3065,14 +3183,19 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     render.clearRect(0, 0, w, h);
     const layers = new Map();
     const scriptTrails = new Path2D(), parcelTrails = new Path2D();
-    if (showText && settled) {
+    // Blend only the lettering into its cached glow; the small gifts remain independent.
+    const end = finaleLength(finaleKind);
+    const ink = showText ? easeRange(greetingTime, end - .21, end) : 0;
+    if (ink > 0) {
       const {stamp, width, height, x, y} = greetingRaster;
+      render.globalAlpha = ink;
       render.shadowColor = "rgba(247,143,209,.68)";
       render.shadowBlur = 10 * dpr;
       render.drawImage(stamp, x, y, width, height);
       render.shadowBlur = 0;
+      render.globalAlpha = 1;
     }
-    visitFinaleDots(layers, gatherDot, showText && !settled, showParcels, scriptTrails, parcelTrails);
+    visitFinaleDots(layers, gatherDot, showText && !settled, showParcels, scriptTrails, parcelTrails, ink);
     drawDispersingFinale(layers);
     paintDust(render, layers);
     if (visible && !settled) {
@@ -3086,62 +3209,96 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     }
   }
 
+  function advanceMotion(dt, motion) {
+    if (motion) time += dt;
+    if (giftEntry === "waiting") {
+      waitingGift.tilt = -.104 + (motion ? .014 * Math.sin(time * 1.72) : 0);
+      return;
+    }
+    if (giftEntry === "drop") {
+      giftDropTime += dt;
+      if (motion && giftDropTime < giftDropMotion.duration) return;
+      if (motion) dt = giftDropTime - giftDropMotion.duration;
+      setGiftEntry("intro");
+    }
+    updateIntro(dt, motion);
+    burst += dt;
+    meteorTime += dt;
+    if (!motion) {
+      angle = targetAngle;
+      zoom = targetZoom;
+      scatter = targetScatter;
+      heart = targetHeart = Number(mode === "heart");
+      heartWait = scatterSpeed = coast = dragRate = 0;
+    } else {
+      if (heartWait > 0) {
+        heartWait = Math.max(0, heartWait - dt);
+        if (heartWait === 0) targetHeart = 1;
+      }
+      if (!fingers.size && introTime >= introEnd) {
+        manualHold = Math.max(0, manualHold - dt);
+        const drag = 1 - Math.exp(-dt * 5.7);
+        const cruise = 1 - easeRange(manualHold, 0, .88);
+        targetAngle += coast * drag / 5.7 + dt * .087 * cruise;
+        coast *= 1 - drag;
+      }
+      const follow = 1 - Math.exp(-dt * (fingers.size ? 21 : 11));
+      angle += (targetAngle - angle) * follow;
+      zoom += (targetZoom - zoom) * (1 - Math.exp(-dt * (fingers.size > 1 ? 20 : 10)));
+      // Exact critically damped response; keep velocity when the user reverses mid-flight.
+      const rate = targetScatter ? 7.8 : 7.1;
+      const gap = scatter - targetScatter;
+      const velocity = scatterSpeed + rate * gap;
+      const damping = Math.exp(-rate * dt);
+      scatter = targetScatter + (gap + velocity * dt) * damping;
+      scatterSpeed = (scatterSpeed - rate * velocity * dt) * damping;
+      heart += (targetHeart - heart) * (1 - Math.exp(-dt * 4.9));
+    }
+    updateAssemblies(dt, motion);
+  }
+
   function animate(now) {
     frame = 0;
     if (document.hidden) return;
-    if (!sizeDirty && lastFrame && now - lastFrame < 1000 / 86) {
+    const interval = 1000 / (giftEntry === "waiting" ? 30 : 90);
+    if (!sizeDirty && lastFrame && now - lastFrame < interval - .7) {
       schedule();
       return;
     }
     if (sizeDirty) resize();
-    let dt = lastFrame ? Math.min((now - lastFrame) / 1000, .055) : .016;
-    lastFrame = now;
     const motion = !reduced.matches;
-    if (giftEntry === "drop") {
-      if (motion && !giftDropMotion) {
-        geometry();
-        giftDropMotion = planGiftDrop();
-      }
-      giftDropTime += dt;
-      if (!motion || giftDropTime >= giftDropMotion.duration) {
-        if (motion) dt = giftDropTime - giftDropMotion.duration;
-        setGiftEntry("intro");
-      }
-    }
-    if (giftEntry !== "intro") {
-      if (giftEntry === "drop") time += dt;
+    if (motion && giftEntry === "drop" && !giftDropMotion) {
       geometry();
-      drawPoints();
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
-      context.clearRect(0, 0, w, h);
+      giftDropMotion = planGiftDrop();
+    }
+    // Keep elapsed time on slow devices, but don't jump through a long suspension.
+    // Sub-step only the timeline, never the render or layout work.
+    let remaining = lastFrame ? clamp((now - lastFrame) / 1000, 0, .25) : 0;
+    lastFrame = now;
+    do {
+      const dt = Math.min(remaining, 1 / 120);
+      advanceMotion(dt, motion);
+      remaining -= dt;
+    } while (remaining > 1e-8);
+    geometry();
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context.clearRect(0, 0, w, h);
+    twinkleSky();
+    if (giftEntry !== "intro") {
       ground();
       drawEntranceGift();
       fallingSnow();
-      if (giftEntry === "drop") schedule();
+      if (motion) schedule();
       else lastFrame = 0;
       return;
     }
-    updateIntro(dt, motion);
-    if (motion) {
-      time += dt;
-      if (introTime >= introEnd) targetAngle += dt * .087;
-    }
-    burst += dt;
-    meteorTime += dt;
-    if (heartWait > 0) {
-      heartWait = Math.max(0, heartWait - dt);
-      if (heartWait === 0) targetHeart = 1;
-    }
-    const settle = 1 - Math.exp(-dt * (motion ? 8 : 26));
-    angle += (targetAngle - angle) * settle;
-    scatter += (targetScatter - scatter) * settle * (motion ? .46 : 1);
-    heart += (targetHeart - heart) * (1 - Math.exp(-dt * (motion ? 4.9 : 26)));
-    zoom += (targetZoom - zoom) * settle;
-    updateAssemblies(dt, motion);
-    geometry();
-    drawPoints();
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    context.clearRect(0, 0, w, h);
+    windX = .006 * Math.sin(.83 * time) + .002 * Math.sin(1.61 * time);
+    windTip = .003 * Math.sin(1.28 * time - .75);
+    windZ = .004 * Math.sin(.69 * time + .27);
+    const showPoints = opening > 0 || groundCloud > 0;
+    if (tree.hidden === showPoints) tree.hidden = !showPoints;
+    if (showPoints) drawPoints();
+    meteorShower();
     meteorShower();
     ground();
     drawTrunk();
@@ -3158,9 +3315,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     burstStars();
     fallingSnow();
     drawGreeting();
-    const moving = motion || Math.abs(angle - targetAngle) > .001 ||
-      Math.abs(scatter - targetScatter) > .001 || Math.abs(heart - targetHeart) > .001 || heartWait > 0 ||
-      Math.abs(zoom - targetZoom) > .001 || opening < 1 || burst < 1.55 || meteorTime < meteorDuration;
+    const moving = motion || burst < 1.55 || meteorTime < 1.12;
     if (moving) schedule();
     else lastFrame = 0;
   }
@@ -3212,6 +3367,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     meteorTime = Infinity;
     zoom = targetZoom = 1;
     angle = targetAngle = .06;
+    coast = dragRate = manualHold = scatterSpeed = 0;
+    waitingGift.tilt = -.104;
+    fingers.clear();
+    lastTap = 0;
     time = 0;
     introTime = 0;
     camera = cameraKeyframes[0];
@@ -3256,8 +3415,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     if (event.button !== 0 || fingers.size >= 2) return;
     lastPointerType = event.pointerType;
     if (lastPointerType !== "touch") lastTap = 0;
+    coast = dragRate = 0;
+    manualHold = 1.16;
     stage.setPointerCapture(event.pointerId);
-    fingers.set(event.pointerId, {x:event.clientX, y:event.clientY});
+    fingers.set(event.pointerId, {x:event.clientX, y:event.clientY, at:event.timeStamp});
     if (fingers.size === 1) {
       startX = event.clientX;
       startY = event.clientY;
@@ -3270,12 +3431,17 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     const previous = fingers.get(event.pointerId);
     if (!previous) return;
     const oldDistance = fingers.size === 2 && distanceBetweenFingers();
-    fingers.set(event.pointerId, {x:event.clientX, y:event.clientY});
+    fingers.set(event.pointerId, {x:event.clientX, y:event.clientY, at:event.timeStamp});
     if (oldDistance) {
+      dragRate = 0;
       finishIntro();
       targetZoom = clamp(targetZoom * distanceBetweenFingers() / oldDistance, .73, 1.35);
     } else if (fingers.size === 1) {
-      targetAngle += (event.clientX - previous.x) * .008;
+      const turn = (event.clientX - previous.x) * .008;
+      const seconds = Math.max(.004, (event.timeStamp - previous.at) / 1000);
+      const rate = clamp(turn / seconds, -3.6, 3.6);
+      dragRate += (rate - dragRate) * (1 - Math.exp(-seconds / .044));
+      targetAngle += turn;
       if (Math.hypot(event.clientX - startX, event.clientY - startY) > 8) {
         moved = true;
         finishIntro();
@@ -3284,7 +3450,15 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     schedule();
   });
   function release(event) {
-    if (!fingers.delete(event.pointerId)) return;
+    const previous = fingers.get(event.pointerId);
+    if (!previous) return;
+    fingers.delete(event.pointerId);
+    manualHold = 1.16;
+    if (event.type === "pointerup" && moved && !fingers.size && !reduced.matches) {
+      // A held release cancels the flick. Never fling on cancellation or a pinch.
+      coast = .63 * dragRate * Math.exp(-Math.max(0, event.timeStamp - previous.at) / 65);
+    }
+    dragRate = 0;
     if (event.type === "pointerup" && event.pointerType === "touch" && !moved && fingers.size === 0) {
       if (event.timeStamp - lastTap < 310 && lastTap > 0) {
         sparkle();
@@ -3350,6 +3524,9 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     onRotate(dx) {
       if (giftEntry !== "intro" || replayGuard) return;
       finishIntro();
+      if (fingers.size) return;
+      coast = 0;
+      manualHold = 1.16;
       targetAngle += dx * 7.2;
       schedule();
     }
@@ -3364,7 +3541,11 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
   });
   document.addEventListener("visibilitychange", () => {
     lastFrame = 0;
-    schedule();
+    if (document.hidden) {
+      cancelAnimationFrame(frame);
+      frame = coast = dragRate = 0;
+      fingers.clear();
+    } else schedule();
   });
   reduced.addEventListener("change", schedule);
   const markGreetingFontReady = () => {
