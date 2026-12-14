@@ -1771,13 +1771,16 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
         inTangent * (t3 - 2 * t2 + t) + outTangent * (t3 - t2);
     });
 
-    const track = easeRange(seconds, .68, 1.11) * (1 - easeRange(seconds, 2.03, flightEnd));
-    if (track > 0) {
-      const [x, y, z] = flightLocation(flightProgress(seconds));
-      const projectedX = x * Math.cos(view[4] + angle) + z * Math.sin(view[4] + angle);
-      view[2] -= projectedX * view[1] * track * .87;
-      view[6] += y * view[1] * track * .40;
-    }
+    // Chase the light out of the box, bank around the rising spiral, then
+    // look down into its dive. All three moves ease back onto the existing dolly.
+    const pass = easeRange(seconds, giftRelease, 1.08) * (1 - easeRange(seconds, 1.11, 1.60));
+    const crest = easeRange(seconds, 1.28, 1.90) * (1 - easeRange(seconds, 1.96, 2.48));
+    const dive = easeRange(seconds, 1.92, 2.49) * (1 - easeRange(seconds, 2.53, 3.42));
+    const orbit = easeRange(seconds, giftRelease, 1.87) * (1 - easeRange(seconds, 2.16, 4.30));
+    view[1] += .23 * pass + .62 * crest + .15 * dive;
+    view[4] += 1.30 * orbit;
+    view[5] += -.27 * pass - .105 * crest + .24 * dive;
+    view[7] += -.05 * pass + .034 * crest - .154 * dive;
 
     const impact = seconds - flightEnd;
     const strike = .78 * easeRange(impact, 0, .107) * (1 - easeRange(impact, .11, .39));
@@ -1828,6 +1831,37 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     groundCloud = 0;
     schedule();
   }
+  function followLight(seconds, strength, narrow) {
+    // Compose in viewport space, including the bank. Look just ahead of the
+    // emitter so it has room to travel instead of pinning it dead centre.
+    const [px, py, depth] = project(...flightLocation(flightProgress(seconds)));
+    const [x, y] = toViewport(px, py);
+    const [leadX, leadY] = toViewport(...project(...flightLocation(flightProgress(seconds + .055))));
+    const sweep = -.10 * easeRange(seconds, .67, .92) + .225 * easeRange(seconds, .94, 1.32) -
+      .255 * easeRange(seconds, 1.30, 1.91) + .218 * easeRange(seconds, 1.88, 2.32) -
+      .088 * easeRange(seconds, 2.32, 2.72);
+    const climb = easeRange(seconds, .70, 2.18);
+    const dive = easeRange(seconds, 2.30, flightEnd);
+    const travel = Math.max(1, Math.min(w, h * 1.44));
+    const safeHeight = Math.max(1, h - headerFloor);
+    const leadingX = w * .5 + travel * (sweep + .11 * Math.tanh((x - w * .5) * 1.94 / travel) -
+      .054 * Math.tanh((leadX - x) * 5.4 / travel));
+    // On a phone, hold a two-shot until the lid is clear of the rising light.
+    const [boxX] = toViewport(...project(0, 0, .16));
+    const share = narrow * (1 - easeRange(seconds, 1.20, 1.62));
+    const aimX = leadingX + (w * .5 + (x - boxX) * .51 - leadingX) * share;
+    const aimY = headerFloor + safeHeight * (.317 - .120 * climb + .39 * dive +
+      .095 * depth - .03 * Math.tanh((leadY - y) * 10 / safeHeight));
+    // Inverse of the CSS roll and overscan; controls remain screen-aligned.
+    const dx = (aimX - x) * strength / viewScale, dy = (aimY - y) * strength / viewScale;
+    const c = Math.cos(viewBank), s = Math.sin(viewBank);
+    center += dx * c + dy * s;
+    base += dy * c - dx * s;
+  }
+  function skyPan(offset, limit, mix) {
+    const clipped = clamp(offset, -limit, limit);
+    return clipped + mix * (limit * Math.tanh(offset / (limit || 1)) - clipped);
+  }
   function geometry() {
     const portrait = h > w;
     const vertical = h < 540 && w > h ? .553 : h * 1.12 > w ? .559 : .615;
@@ -1843,13 +1877,11 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     center = w * .5 + baseUnit * drift * amount;
     // Keep the landing in the lower frame, then return to the original dolly as it pushes in.
     const framingTime = cutCamera ? cutCamera[0] : introTime;
-    const landingFraming = h * (shortLandscape ? .182 : .112) * (1 - easeRange(framingTime, .035, .60)) *
-      (cutCamera ? 1 - easeRange(cutElapsed, 0, .35) : 1);
+    const cutWeight = cutCamera ? 1 - easeRange(cutElapsed, 0, .35) : 1;
+    const landingFraming = h * (shortLandscape ? .182 : .112) * (1 - easeRange(framingTime, .035, .60)) * cutWeight;
     base = restingBase + (h * lift + baseUnit * focusLift) * amount + landingFraming;
     cameraYaw = angle + yaw * (portrait ? .75 : 1);
     cameraPitch = tilt * amount;
-    snowPanX = center - w * .5;
-    snowPanY = base - restingBase;
     viewBank = 0;
     viewScale = 1;
     if (cutCamera || introTime < introEnd) {
@@ -1857,12 +1889,22 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
       const aspect = Math.max(w / h, h / w);
       skyBank = viewBank * .44;
       const parallaxZoom = ((Math.max(1, lens) - 1) * .19 + Math.abs(yaw) * .040) * amount;
-      const skyOverscan = Math.abs(skyBank) * aspect;
-      viewScale = Math.cos(viewBank) + Math.abs(Math.sin(viewBank)) * aspect;
+      const chase = easeRange(framingTime, giftRelease, .91) * cutWeight;
+      const track = chase * (1 - easeRange(framingTime, 2.43, flightEnd));
+      const bankEase = chase * (1 - easeRange(framingTime, flightEnd, 3.81));
+      // Round off the zoom cusp as the bank rolls through zero.
+      const overscan = Math.hypot(Math.sin(viewBank), bankEase * .038);
+      const skyOverscan = Math.hypot(skyBank, bankEase * .017) * aspect;
+      viewScale = Math.cos(viewBank) + overscan * aspect;
+      if (track > 0) {
+        const narrow = easeRange(h / w, 1.08, 2.00);
+        unit *= 1 - .21 * narrow * chase * (1 - easeRange(framingTime, 1.18, 1.56));
+        followLight(framingTime, track, narrow);
+      }
       const xBound = w * parallaxZoom * .44;
       const yBound = h * parallaxZoom * .44;
-      skyX = clamp(snowPanX * .31 - yaw * w * .037, -xBound, xBound);
-      skyY = clamp(snowPanY * .29, -yBound, yBound);
+      skyX = skyPan((center - w * .5) * (.31 - .215 * track) - yaw * w * .037, xBound, bankEase);
+      skyY = skyPan((base - restingBase) * (.29 - .12 * track), yBound, bankEase);
       skyScale = 1 + parallaxZoom + skyOverscan;
       foreground.style.transform = "rotate(" + viewBank + "rad) scale(" + viewScale + ")";
       sky.style.transform = "translate3d(" + skyX + "px, " + skyY + "px, 0) rotate(" + skyBank +
@@ -1873,6 +1915,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
       foreground.style.transform = "";
       sky.style.transform = "";
     }
+    snowPanX = center - w * .5;
+    snowPanY = base - restingBase;
   }
   function resize() {
     w = stage.clientWidth || innerWidth;
@@ -2148,8 +2192,10 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     const progress = flightProgress(introTime);
     const fade = easeRange(introTime, giftRelease - .14, giftRelease + .04) *
       (1 - easeRange(introTime, flightEnd, flightEnd + .32));
-    const [x, y] = project(...flightLocation(progress));
-    const size = clamp(unit * .017, 8, 21);
+    const [x, y, depth] = project(...flightLocation(progress));
+    const [lastX, lastY] = project(...flightLocation(flightProgress(introTime - .045)));
+    const speed = clamp(Math.hypot(x - lastX, y - lastY) / (unit * .20));
+    const size = clamp(unit * .017, 8, 21) * (1 + .17 * speed + .20 * depth);
     context.save();
     context.lineCap = "round";
     if (fade > .015) {
@@ -2168,11 +2214,11 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
         const light = fade * (1 - section / 5) ** 2;
         context.strokeStyle = "#ea74b5";
         context.globalAlpha = light * .22;
-        context.lineWidth = 2 + 6 * (1 - section / 5);
+        context.lineWidth = (2 + 6 * (1 - section / 5)) * (1 + .24 * speed);
         context.stroke(ribbon);
         context.strokeStyle = "#ffe1f1";
         context.globalAlpha = light * .65;
-        context.lineWidth = 1.55 - section * .14;
+        context.lineWidth = (1.55 - section * .14) * (1 + .17 * speed);
         context.stroke(ribbon);
       }
     }
