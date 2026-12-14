@@ -260,31 +260,31 @@ function drawWinterBackground(canvas, stars) {
       path: [.065, .083, .098, .138, .203, .147, .065, .060, .074],
       color: [35, 117, 92],
       width: .028, brightness: (x) => 1.09 * Math.exp(-((x - .123) ** 2) / .025),
-      folds: 1.7
+      folds: 1.7, drift: .32
     },
     {
       path: [.106, .106, .138, .207, .211, .134, .096, .127, .172],
       color: [83, 63, 162],
       width: .042, brightness: (x) => .60 * Math.exp(-((x - .307) ** 2) / .019),
-      folds: 2.6
+      folds: 2.6, drift: .235
     },
     {
       path: [.156, .195, .168, .156, .140, .109, .122, .151, .090],
       color: [145, 60, 149],
       width: .046, brightness: (x) => .92 * Math.exp(-((x - .872) ** 2) / .032),
-      folds: 3.1
+      folds: 3.1, drift: -.26
     },
     {
       path: [.075, .092, .108, .151, .140, .167, .277, .225, .158],
       color: [42, 167, 132],
       width: .050, brightness: (x) => .98 * Math.exp(-((x - .806) ** 2) / .024),
-      folds: 4.2
+      folds: 4.2, drift: .405
     },
     {
       path: [.088, .092, .116, .120, .108, .170, .249, .328, .227],
       color: [49, 102, 158],
       width: .037, brightness: (x) => .60 * Math.exp(-((x - .907) ** 2) / .016),
-      folds: 2.3
+      folds: 2.3, drift: .315
     }
   ];
 
@@ -305,16 +305,6 @@ function drawWinterBackground(canvas, stars) {
 
   for (let column = 0; column < hazeWidth; column++) {
     const x = column / hazeWidth;
-    const skyX = mobile ? .02 + x * .96 : x;
-    const waveSamples = ribbons.map((ribbon) => {
-      const fold = ribbon.folds;
-      const fineWave = Math.sin(skyX * 45 + fold) * .006 + Math.sin(skyX * 89 - fold) * .002;
-      const glow = .88 + .12 * Math.sin(skyX * 33 + fold);
-      return {
-        edge: samplePath(ribbon.path, skyX) + fineWave,
-        strength: ribbon.brightness(skyX) * glow
-      };
-    });
     const sideLight = (2*x - 1) ** 2;
 
     for (let row = 0; row < hazeHeight; row++) {
@@ -330,24 +320,6 @@ function drawWinterBackground(canvas, stars) {
         red = 3 + 19 * horizonGlow + 3 * topVignette;
         green = 6 + 30 * horizonGlow + 5 * topVignette;
         blue = 16 + 36 * horizonGlow + 5 * topVignette;
-        if (y < .51) {
-          for (let index = 0; index < ribbons.length; index++) {
-            const ribbon = ribbons[index];
-            const wave = waveSamples[index];
-            const delta = y - wave.edge;
-            const xRay = skyX + delta * .15 * Math.sin(skyX * 22 + ribbon.folds);
-            const broadStrands = Math.sin(xRay * 109 + ribbon.folds);
-            const fineStrands = Math.sin(xRay * 329 - ribbon.folds);
-            const filament = .81 + .18 * broadStrands + .08 * fineStrands;
-            const stream = gaussian(delta / (delta > 0 ? ribbon.width * .39 : ribbon.width));
-            const aura = gaussian((delta + ribbon.width * .60) / (ribbon.width * 1.7));
-            const seam = gaussian(delta / (ribbon.width * .20));
-            const strength = wave.strength * (.57 * stream * filament + .27 * aura + .11 * seam);
-            red += strength * ribbon.color[0];
-            green += strength * ribbon.color[1];
-            blue += strength * ribbon.color[2];
-          }
-        }
       } else {
         const depth = (y - horizon) / (1 - horizon);
         const bankGlow = Math.exp(-8 * depth);
@@ -472,6 +444,93 @@ function drawWinterBackground(canvas, stars) {
     context.fillStyle = edge;
     context.fillRect(x, y, lineWidth, .5 + depth * .6);
   }
+
+  // The mountains, water, grain and star positions are static. Only the light
+  // falling on the upper sky needs a new frame, on a soft, bounded light grid.
+  const cols = Math.min(hazeWidth, 432), fullRows = Math.min(hazeHeight, 296);
+  const rows = Math.ceil(fullRows * .46);
+  const plate = document.createElement('canvas');
+  plate.width = canvas.width;
+  plate.height = Math.ceil(canvas.height * rows / fullRows);
+  plate.getContext('2d', {alpha:false}).drawImage(canvas, 0, 0);
+  hazeCanvas.width = cols;
+  hazeCanvas.height = rows;
+  const light = haze.createImageData(cols, rows);
+  const pixels = light.data;
+  const black = new Uint8ClampedArray(pixels.length);
+  for (let i = 3; i < black.length; i += 4) black[i] = 255;
+
+  // Pre-sample the original asymmetric beam and soft halo once per resize.
+  const density = 128;
+  const beam = new Float32Array(9 * density);
+  const halo = new Float32Array(beam.length);
+  for (let i = 0; i < beam.length; i++) {
+    const d = i / density - 5;
+    beam[i] = .57 * gaussian(d / (d > 0 ? .39 : 1));
+    halo[i] = .27 * gaussian((d + .60) / 1.7) + .11 * gaussian(d / .20);
+  }
+  // Resolve fine ray interference by table lookup instead of two sines per texel.
+  const sine = new Float32Array(2048);
+  const radians = sine.length / (2 * Math.PI);
+  for (let i = 0; i < sine.length; i++) sine[i] = Math.sin(i / radians);
+
+  const layers = ribbons.map(({path, color, width, brightness, folds, drift}) => {
+    const columns = [];
+    for (let col = 0; col < cols; col++) {
+      const x = mobile ? .02 + col / cols * .96 : col / cols;
+      const peak = brightness(x);
+      if (peak < .002) continue;
+      const edge = samplePath(path, x) + .006 * Math.sin(x * 45 + folds) + .002 * Math.sin(x * 89 - folds);
+      const wide = x * 15 + folds * 3.47, fine = x * 34 - folds * .90;
+      columns.push({col, x, peak, edge, wide, fine, wide0:Math.sin(wide), fine0:Math.sin(fine)});
+    }
+    return {columns, color, width, folds, drift};
+  });
+
+  return function paintAurora(seconds) {
+    pixels.set(black);
+    for (const {columns, color, width, folds, drift} of layers) {
+      const phase = seconds * drift;
+      for (const band of columns) {
+        const {col, x} = band;
+        // A slow travelling fold bends the lower edge. Smaller counter-currents
+        // shear the vertical rays without dragging the whole sky with them.
+        const curl = Math.sin(band.wide - phase) - band.wide0;
+        const ripple = Math.sin(band.fine + phase * .68) - band.fine0;
+        const edge = band.edge + width * (.19 * curl + .082 * ripple);
+        const span = width * (1 + .065 * ripple - .05 * curl);
+        const ray = x - .008 * phase + .007 * curl + .003 * ripple;
+        const slope = .15 * Math.sin(x * 22 + folds + .42 * curl);
+        const strength = band.peak * (.88 + .12 * Math.sin(x * 33 + folds - phase * .71) +
+          .078 * curl + .047 * ripple);
+        const start = Math.max(0, Math.ceil((edge - 5 * span) * fullRows));
+        const end = Math.min(rows, Math.ceil((edge + 4 * span) * fullRows));
+        let offset = 4 * (start * cols + col);
+        for (let row = start; row < end; row++, offset += 4 * cols) {
+          const delta = row / fullRows - edge;
+          const bin = Math.min(beam.length - 1, (delta / span + 5) * density | 0);
+          let intensity = halo[bin];
+          if (beam[bin] > .001) {
+            const u = ray + delta * slope;
+            intensity += beam[bin] * (.81 + .18 * sine[(u * 109 + folds) * radians & 2047] +
+              .08 * sine[(u * 329 - folds) * radians & 2047]);
+          }
+          const gain = intensity * strength;
+          pixels[offset] += gain * color[0];
+          pixels[offset + 1] += gain * color[1];
+          pixels[offset + 2] += gain * color[2];
+        }
+      }
+    }
+    haze.putImageData(light, 0, 0);
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.drawImage(plate, 0, 0);
+    context.imageSmoothingQuality = 'low';
+    context.globalCompositeOperation = 'lighter';
+    context.drawImage(hazeCanvas, 0, 0, plate.width, plate.height);
+    context.restore();
+  };
 }
 
 
@@ -1109,6 +1168,7 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
   const byId = (id) => document.getElementById(id);
   const sky = byId("skyCanvas");
   const stars = [];
+  let paintAurora, skyTime = 0, skyFrame = -1;
   let skyX = 0, skyY = 0, skyBank = 0, skyScale = 1;
   const foreground = byId("foreground");
   let tree = byId("treeCanvas");
@@ -1951,7 +2011,8 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     greetingCanvas.width = Math.max(1, Math.round(w * dpr));
     greetingCanvas.height = Math.max(1, Math.round(h * dpr));
     stars.length = 0;
-    drawWinterBackground(sky, stars);
+    paintAurora = drawWinterBackground(sky, stars);
+    skyFrame = -1;
     sizeDirty = false;
   }
 
@@ -3314,6 +3375,13 @@ function drawGift(context, {x, y, size, open = 0, opacity = 1, tilt = 0, squash 
     // Sub-step only the timeline, never the render or layout work.
     let remaining = lastFrame ? clamp((now - lastFrame) / 1000, 0, .25) : 0;
     lastFrame = now;
+    // Keep the sky independent of replay; hidden tabs and reduced motion freeze it.
+    if (motion) skyTime += remaining;
+    const skyTick = Math.floor(skyTime * 15 + 1e-6);
+    if (paintAurora && skyTick !== skyFrame) {
+      paintAurora(skyTick / 15);
+      skyFrame = skyTick;
+    }
     do {
       const dt = Math.min(remaining, 1 / 120);
       advanceMotion(dt, motion);
